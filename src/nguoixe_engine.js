@@ -324,17 +324,31 @@ class InstancedPool {
 const calcScreenScale = (fovDeg, viewH) => Math.min(1, (Math.tan((fovDeg * Math.PI) / 360) / Math.tan(Math.PI / 6)) * 950 / Math.max(1, viewH));
 const pickLod = (d) => (d < 22 ? 0 : d < 65 ? 1 : 2);
 
-export async function unpackNguoiXeBase64(b64) {
-  const binStr = atob(b64);
-  const bytes = new Uint8Array(binStr.length);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = binStr.charCodeAt(i);
+async function unpackNguoiXeGzipBytes(bytes) {
   const buf = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const metaLen = new DataView(buf).getInt32(0, true);
   const d = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, metaLen)));
   return { d, base: 4 + metaLen, buf };
 }
 
+export async function unpackNguoiXeBase64(b64) {
+  const binStr = atob(b64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = binStr.charCodeAt(i);
+  return unpackNguoiXeGzipBytes(bytes);
+}
+
 export async function ensureNguoiXeBase64() {
+  if (typeof window !== 'undefined' && window.__NGUOIXE_BIN_URL) {
+    const res = await fetch(window.__NGUOIXE_BIN_URL);
+    if (!res.ok) throw new Error('Failed to load crowd pack');
+    const u8 = new Uint8Array(await res.arrayBuffer());
+    const key = window.__PACK_KEY;
+    if (key && key.length) {
+      for (let i = 0; i < u8.length; i++) u8[i] ^= key[i % key.length];
+    }
+    return { __rawBytes: u8 };
+  }
   const inlineEl = typeof document !== 'undefined' ? document.getElementById('nguoixe') : null;
   if (inlineEl && inlineEl.textContent && inlineEl.textContent.trim().length > 100) {
     return inlineEl.textContent.trim();
@@ -357,8 +371,10 @@ export async function ensureNguoiXeBase64() {
 }
 
 export class NguoiXeEngine {
-  static async create(parentGroup, b64String, anisotropy = 8) {
-    const raw = await unpackNguoiXeBase64(b64String);
+  static async create(parentGroup, payload, anisotropy = 8) {
+    const raw = payload && payload.__rawBytes
+      ? await unpackNguoiXeGzipBytes(payload.__rawBytes)
+      : await unpackNguoiXeBase64(payload);
     const eng = new NguoiXeEngine();
     await eng.build(parentGroup, raw, anisotropy);
     return eng;

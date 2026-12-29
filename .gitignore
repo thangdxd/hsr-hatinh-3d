@@ -3,6 +3,7 @@ tài liệu tham khảo.html
 Mo_Hinh_3D_HSR_HaTinh_PhongCach_CuuLong.html
 *.py
 *.zip
+dist/
 __pycache__/
 .DS_Store
 Thumbs.db
