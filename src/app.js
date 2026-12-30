@@ -27,7 +27,7 @@ import { loadGaHaTinhSkp } from './skp_loader.js?v=23';
 import { buildTodInfluenceZones } from './tod_zones.js';
 import { loadExistingOsmConditions } from './existing_osm.js?v=22';
 import { createLivelyWorld } from './life.js?v=20';
-import { createCinematicFxSystem } from './cinematic_fx.js?v=23';
+import { createCinematicFxSystem } from './cinematic_fx.js?v=24';
 
 const texLib = createPBRTextureLibrary();
 

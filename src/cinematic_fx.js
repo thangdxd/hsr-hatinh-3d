@@ -72,8 +72,8 @@ export function createCinematicFxSystem({
         varying vec2 vUv;
         void main() {
           vUv = uv;
-          // Dynamically widen line from crisp ~62m (at 2km) up to bold ~440m (at full 82km overview!)
-          float hw = clamp(48.0 + uCamDist * 0.0115, 48.0, 460.0);
+          // Dynamically widen line at half scale: sleek ~31m (at 2km) up to crisp ~230m (at full 82km overview!)
+          float hw = clamp(24.0 + uCamDist * 0.0058, 24.0, 230.0);
           vec3 displaced = position + aSide * hw;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
         }
