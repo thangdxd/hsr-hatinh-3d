@@ -56,8 +56,8 @@ export async function loadExistingOsmConditions({
 
     const wHex = kind === 1 ? 0xdde5ee : wallPalette[bi % wallPalette.length];
     const rHex = kind === 1 ? 0x3b4e66 : roofPalette[(bi * 3) % roofPalette.length];
-    const wCol = tmpC.setHex(wHex).clone();
-    const rCol = tmpC.setHex(rHex).clone();
+    const wallColor = tmpC.setHex(wHex).clone();
+    const roofColor = tmpC.setHex(rHex).clone();
 
     const baseV = [];
     const topV = [];
@@ -80,11 +80,11 @@ export async function loadExistingOsmConditions({
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       if (ccw) {
-        pushTri(bPos, bNorm, bCol, baseV[i], baseV[j], topV[j], wCol);
-        pushTri(bPos, bNorm, bCol, baseV[i], topV[j], topV[i], wCol);
+        pushTri(bPos, bNorm, bCol, baseV[i], baseV[j], topV[j], wallColor);
+        pushTri(bPos, bNorm, bCol, baseV[i], topV[j], topV[i], wallColor);
       } else {
-        pushTri(bPos, bNorm, bCol, baseV[j], baseV[i], topV[i], wCol);
-        pushTri(bPos, bNorm, bCol, baseV[j], topV[i], topV[j], wCol);
+        pushTri(bPos, bNorm, bCol, baseV[j], baseV[i], topV[i], wallColor);
+        pushTri(bPos, bNorm, bCol, baseV[j], topV[i], topV[j], wallColor);
       }
     }
 
@@ -94,7 +94,7 @@ export async function loadExistingOsmConditions({
     const pC = [vc.x, vc.y, vc.z];
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
-      pushTri(rPos, rNorm, rCol, topV[i], topV[j], pC, rCol);
+      pushTri(rPos, rNorm, rCol, topV[i], topV[j], pC, roofColor);
     }
   }
 
