@@ -580,24 +580,27 @@ export function buildForestAndVillages({ MASTER_LINE, CORS, reg, CFG, NR_STATE, 
   };
 
   for (let i = 0; i < MASTER_LINE.x.length; i++) markCircle(MASTER_LINE.x[i], MASTER_LINE.y[i], 52);
-  if (NR_STATE && NR_STATE.nrPts) NR_STATE.nrPts.forEach((p) => markCircle(p.x, p.y, 30));
-  if (FR_PTS) FR_PTS.forEach((p) => markCircle(p.x, p.y, 30));
+  if (NR_STATE && NR_STATE.nrPts) NR_STATE.nrPts.forEach((p) => markCircle(p.x, p.y, 32));
+  if (FR_PTS) FR_PTS.forEach((p) => markCircle(p.x, p.y, 32));
   for (const st of CFG.stations) {
     const cor = CORS[st.corridor];
     if (cor) {
-      for (let ds = -340; ds <= 340; ds += 40) {
+      const ph = st.phia === -1 ? -1 : 1;
+      for (let ds = -360; ds <= 360; ds += 30) {
         const p = cor.at(st.s + ds);
-        markCircle(p.x, p.y, 98);
+        // Clear both trackside and wide station forecourt plaza!
+        markCircle(p.x, p.y, 85);
+        markCircle(p.x - p.nx * (ph * 75), p.y - p.ny * (ph * 75), 90);
       }
     }
   }
-  for (const td of CFG.tods) markCircle(td.cx, td.cy, Math.max(td.len, td.wid) * 0.65 + 26);
+  for (const td of CFG.tods) markCircle(td.cx, td.cy, Math.max(td.len, td.wid) * 0.68 + 30);
   for (const rd of CFG.roads) {
     if (!rd.points) continue;
     for (let k = 0; k < rd.points.length - 1; k++) {
       const [ax, ay] = rd.points[k], [bx, by] = rd.points[k + 1];
-      const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, by - ay) / 30));
-      for (let m = 0; m <= n; m++) markCircle(ax + (bx - ax) * (m / n), ay + (by - ay) * (m / n), 28);
+      const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, by - ay) / 20));
+      for (let m = 0; m <= n; m++) markCircle(ax + (bx - ax) * (m / n), ay + (by - ay) * (m / n), (rd.width || 14) * 0.5 + 26);
     }
   }
 
@@ -639,20 +642,23 @@ export function buildForestAndVillages({ MASTER_LINE, CORS, reg, CFG, NR_STATE, 
             }
           }
         } else {
+          // Real satellite-matched buildings across the entire 82 km corridor come from data/existing_osm.bin (OpenBuildings + OSM).
+          // Keep natural shade trees & hamlet groves here — NO random fake houses touching station plazas or approach roads!
           const hamletWave = Math.sin(wx * 0.0021) * Math.cos(wy * 0.0024) + Math.sin((wx + wy) * 0.0045) * 0.5;
           if (hamletWave > 0.22 && dz < 1.3 && wz >= 1.1 && wz < 26.0) {
-            if (rand() < 0.62) {
-              const hx = wx + (rand() - 0.5) * 34;
-              const hy = wy + (rand() - 0.5) * 34;
-              if (!isBlocked(hx, hy)) {
-                houseCandidates.push([hx, hy, wz, rand(), rand()]);
-                if (rand() < 0.90) {
-                  treeCandidates.push([hx + 8 + rand() * 7, hy + (rand() - 0.5) * 14, wz - 0.25, 1.45 + rand() * 0.95, rand()]);
-                }
+            if (rand() < 0.42) {
+              const tx = wx + (rand() - 0.5) * 38;
+              const ty = wy + (rand() - 0.5) * 38;
+              if (!isBlocked(tx, ty)) {
+                treeCandidates.push([tx, ty, wz - 0.28, 1.4 + rand() * 0.95, rand()]);
               }
             }
           } else if (rand() < 0.36) {
-            treeCandidates.push([wx + (rand() - 0.5) * 42, wy + (rand() - 0.5) * 42, wz - 0.3, 1.4 + rand() * 1.0, rand()]);
+            const tx = wx + (rand() - 0.5) * 42;
+            const ty = wy + (rand() - 0.5) * 42;
+            if (!isBlocked(tx, ty)) {
+              treeCandidates.push([tx, ty, wz - 0.3, 1.4 + rand() * 1.0, rand()]);
+            }
           }
         }
       }
