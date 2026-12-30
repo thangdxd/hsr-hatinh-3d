@@ -756,8 +756,10 @@ export function buildModernTodDistrict({ CFG, getTerrainZ, V, targetGroup, night
     const L_m = td.len, W_m = td.wid, fl = td.floors || 16, rotRad = ((td.angle || 0) * Math.PI) / 180;
     const zTop = getTerrainZ(td.cx, td.cy) + 1.4;
     const grp = new THREE.Group();
+    grp.name = 'TOD_Lot_' + td.id;
     grp.position.copy(V(td.cx, td.cy, zTop));
     grp.rotation.y = rotRad;
+    td._grp = grp;
 
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(L_m, 4.2, W_m), td.type === 'park' ? matLawn : matStone);
     plinth.position.set(0, -1.9, 0);

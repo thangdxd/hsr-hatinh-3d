@@ -25,6 +25,7 @@ import {
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
 import { loadGaHaTinhSkp } from './skp_loader.js';
 import { buildTodInfluenceZones } from './tod_zones.js';
+import { loadExistingOsmConditions } from './existing_osm.js';
 import { createLivelyWorld } from './life.js';
 
 const texLib = createPBRTextureLibrary();
@@ -1297,8 +1298,38 @@ buildPowerInfrastructure();
     }).catch((err) => {
       console.warn('Depot Ha Tinh SKP pack load failed:', err);
     });
+    loadGaHaTinhSkp(stnTodG, {
+      url: './data/tod_hatinh_skp.bin',
+      name: 'TodHaTinh_SKP',
+      anchorPos: V(pHT.x, pHT.y, 0),
+      alongShift: 30.18,
+      latShift: 4.35,
+      tx: pHT.tx,
+      ty: pHT.ty,
+      anisotropy: aniso,
+      onReady: () => {
+        // Hide the 2 overlapping procedural Hà Tĩnh TOD tower blocks once real SKP master plan loads
+        for (const td of CFG.tods) {
+          if (td._grp && (td.id === 'tod_1797990350848' || td.id === 'tod_1798027972318')) {
+            td._grp.visible = false;
+          }
+        }
+      },
+    }).catch((err) => {
+      console.warn('TOD Ha Tinh SKP pack load failed:', err);
+    });
   }
 }
+
+loadExistingOsmConditions({
+  url: './data/existing_osm.bin',
+  targetGroup: villageG,
+  getTerrainZ,
+  V,
+  texLib,
+}).catch((err) => {
+  console.warn('Existing OSM conditions pack load failed:', err);
+});
 
 buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup: todZonesG });
 todZonesG.visible = STATE.layers.todZones;

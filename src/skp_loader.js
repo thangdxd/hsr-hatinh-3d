@@ -72,7 +72,7 @@ export async function loadGaHaTinhSkp(targetGroup, {
       roughness: isGlass ? 0.08 : isMetal ? 0.30 : (mt.tex >= 0 ? 0.62 : 0.68),
       metalness: isGlass ? 0.78 : isMetal ? 0.62 : 0.08,
       transparent: isGlass && op < 0.96,
-      opacity: isGlass && op < 0.96 ? Math.max(0.28, op) : 1.0,
+      opacity: isGlass && op < 0.96 ? Math.max(0.46, op) : 1.0,
       side: THREE.DoubleSide,
       shadowSide: THREE.FrontSide,
     });
