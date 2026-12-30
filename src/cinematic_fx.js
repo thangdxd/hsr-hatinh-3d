@@ -36,16 +36,17 @@ export function createCinematicFxSystem({
     const s1 = MASTER_LINE.s[MASTER_LINE.s.length - 1];
     const step = 135;
     const pos = [];
+    const nrmXZ = [];
     const uv = [];
     const idx = [];
-    const hw = 42.0; // bold overview width (softly feathered in shader)
     let k = 0;
     for (let s = s0; s <= s1; s += step) {
       const p = masterAt(s);
-      const zLift = Math.max(p.fg, p.eg) + 18.0; // clearly floats above ridges & tunnels at overview altitude
-      const vL = V(p.x + p.nx * hw, p.y + p.ny * hw, zLift);
-      const vR = V(p.x - p.nx * hw, p.y - p.ny * hw, zLift);
-      pos.push(vL.x, vL.y, vL.z, vR.x, vR.y, vR.z);
+      const zLift = Math.max(p.fg, p.eg) + 22.0; // clearly floats above ridges & tunnels at overview altitude
+      const vC = V(p.x, p.y, zLift);
+      const vN = V(p.nx, p.ny, 0);
+      pos.push(vC.x, vC.y, vC.z, vC.x, vC.y, vC.z);
+      nrmXZ.push(vN.x, vN.y, vN.z, -vN.x, -vN.y, -vN.z);
       const u = (s - s0) / Math.max(1, s1 - s0);
       uv.push(u, 0, u, 1);
       if (k > 0) {
@@ -56,6 +57,7 @@ export function createCinematicFxSystem({
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aSide', new THREE.Float32BufferAttribute(nrmXZ, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
 
@@ -65,10 +67,15 @@ export function createCinematicFxSystem({
         uCamDist,
       },
       vertexShader: `
+        attribute vec3 aSide;
+        uniform float uCamDist;
         varying vec2 vUv;
         void main() {
           vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          // Dynamically widen line from crisp ~62m (at 2km) up to bold ~440m (at full 82km overview!)
+          float hw = clamp(48.0 + uCamDist * 0.0115, 48.0, 460.0);
+          vec3 displaced = position + aSide * hw;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
         }
       `,
       fragmentShader: `
@@ -77,26 +84,26 @@ export function createCinematicFxSystem({
         varying vec2 vUv;
         void main() {
           // Fade IN smoothly only when viewing overview (camDist > 1050m)
-          float ovFade = smoothstep(950.0, 2300.0, uCamDist);
+          float ovFade = smoothstep(950.0, 2200.0, uCamDist);
           if (ovFade < 0.01) discard;
 
           float d = abs(vUv.y - 0.5) * 2.0; // 0 at center, 1 at ribbon edge
-          float core = exp(-d * d * 18.0);
-          float halo = exp(-d * d * 3.6);
+          float core = exp(-d * d * 12.0);
+          float halo = exp(-d * d * 2.8);
 
           // Rhythmic breathing blink + dual traveling high-speed light pulses (HN <-> HCM)
-          float blink = 0.58 + 0.42 * sin(uTime * 4.2);
-          float p1 = pow(0.5 + 0.5 * sin(vUv.x * 58.0 - uTime * 5.2), 6.0);
-          float p2 = pow(0.5 + 0.5 * sin(vUv.x * 58.0 + uTime * 4.4), 6.0);
+          float blink = 0.56 + 0.44 * sin(uTime * 4.4);
+          float p1 = pow(0.5 + 0.5 * sin(vUv.x * 52.0 - uTime * 5.2), 5.0);
+          float p2 = pow(0.5 + 0.5 * sin(vUv.x * 52.0 + uTime * 4.4), 5.0);
           float pulse = max(p1, p2);
 
-          vec3 colBase = vec3(0.98, 0.24, 0.18);   // HSR crimson line
-          vec3 colGlow = vec3(1.00, 0.85, 0.25);   // bright golden blink pulse
-          vec3 colCyan = vec3(0.28, 0.85, 1.00);   // subtle electric lead pulse
-          vec3 col = mix(colBase, colGlow, p1 * 0.85) + colCyan * p2 * 0.45;
+          vec3 colBase = vec3(1.00, 0.22, 0.16);   // vivid HSR crimson
+          vec3 colGlow = vec3(1.00, 0.88, 0.22);   // bright golden blink pulse
+          vec3 colCyan = vec3(0.24, 0.88, 1.00);   // electric cyan return pulse
+          vec3 col = mix(colBase, colGlow, p1 * 0.85) + colCyan * p2 * 0.48;
 
-          float alpha = (core * (0.68 + 0.32 * blink) + halo * (0.28 + 0.48 * pulse)) * ovFade;
-          gl_FragColor = vec4(col * (0.95 + 0.65 * pulse), clamp(alpha, 0.0, 0.92));
+          float alpha = (core * (0.78 + 0.22 * blink) + halo * (0.34 + 0.50 * pulse)) * ovFade;
+          gl_FragColor = vec4(col * (1.0 + 0.72 * pulse), clamp(alpha, 0.0, 0.96));
         }
       `,
       transparent: true,

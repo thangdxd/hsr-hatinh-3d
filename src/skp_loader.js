@@ -60,32 +60,108 @@ export async function loadGaHaTinhSkp(targetGroup, {
     })
   );
 
-  // 2. Build ArchViz PBR materials (MeshPhysicalMaterial clearcoat glass/curtain walls,
-  //    polished marble sheen, procedural concrete/asphalt micro-noise, & tensile canopy/foliage SSS!)
+  // 2. Build ArchViz PBR materials faithfully matched to Ga Hà Tĩnh PA2 PDF renders
+  //    (20261412-GA HA TINH Hoàng.pdf: champagne-white aluminum "Trang sách mở" canopy,
+  //     reflective low-E blue-grey curtain walls & oval skylight, warm travertine plaza,
+  //     calligraphy dark-silver perforated mural, cedar timber kiosks, rich matte green trees!)
+  const isPA2 = name === 'GaHaTinh_PA2_SKP';
   const materials = meta.mats.map((mt) => {
     const [r, g, b, a] = mt.rgba;
     const col = new THREE.Color(r / 255, g / 255, b / 255);
-    const low = (mt.name || '').toLowerCase();
-    const isGlass = !!mt.glass;
-    const isMetal = low.includes('steel') || low.includes('metal') || low.includes('alum') || low.includes('shiny') || low.includes('escalator') || low.includes('track');
-    const isMarble = low.includes('marble') || low.includes('granite') || low.includes('terrazzo') || low.includes('tile') || low.includes('430001') || low.includes('430002');
-    const isMembrane = low.includes('membrane') || low.includes('poly') || low.includes('cladding') || low.includes('fabric') || low === '*8' || low === '*7';
-    const isFoliage = low.includes('hedge') || low.includes('branch') || low.includes('celtis') || low.includes('leaf') || low.includes('tree');
+    const rawName = mt.name || '';
+    const low = rawName.toLowerCase();
+
+    // Fix SketchUp leaf cutouts mistakenly flagged as transparent glass (e.g. Celtis_australis_s cópia!)
+    const isFoliage = low.includes('hedge') || low.includes('branch') || low.includes('celtis') || low.includes('leaf') || low.includes('tree') || (isPA2 && rawName === '*3');
+    const isGlass = !isFoliage && (!!mt.glass || (isPA2 && (rawName === '*1' || rawName === '*7' || rawName === '*22' || rawName === '*23')));
+    const isMetal = low.includes('steel') || low.includes('metal') || low.includes('alum') || low.includes('shiny') || low.includes('escalator') || low.includes('track') || (isPA2 && rawName === '*29');
+    const isMarble = low.includes('marble') || low.includes('granite') || low.includes('terrazzo') || low.includes('tile') || low.includes('430001') || low.includes('430002') || (isPA2 && rawName === '*25');
+    const isMembrane = low.includes('membrane') || low.includes('poly') || low.includes('cladding') || low.includes('fabric') || (isPA2 && (rawName === '*8' || rawName === 'DEFAULT'));
+    const isAsphalt = low.includes('430120') || low.includes('asphalt');
     const isMatteInfra = !isGlass && !isMetal && !isMarble && !isMembrane && !isFoliage;
     const op = a / 255;
+
+    let roughness = isGlass ? 0.04 : isMetal ? 0.28 : isMarble ? 0.30 : isMembrane ? 0.30 : isFoliage ? 0.84 : isAsphalt ? 0.88 : (mt.tex >= 0 ? 0.66 : 0.78);
+    let metalness = isGlass ? 0.38 : isMetal ? 0.76 : isMarble ? 0.06 : isMembrane ? 0.26 : isFoliage ? 0.0 : 0.05;
+    let clearcoat = isGlass ? 1.0 : isMarble ? 0.42 : isMembrane ? 0.38 : 0.0;
+    let clearcoatRoughness = isGlass ? 0.03 : isMarble ? 0.20 : 0.24;
+    let envMapIntensity = isGlass ? 1.95 : isMetal ? 1.32 : isMembrane ? 1.25 : isMarble ? 1.08 : 0.85;
+    let emissiveHex = 0x000000;
+    let emissiveIntensity = 0.0;
+    let finalOpacity = isGlass && op < 0.96 ? Math.max(0.46, op) : 1.0;
+
+    // Exact PA2 PDF render material tuning (page_07..page_11.webp)
+    if (isPA2) {
+      if (rawName === 'DEFAULT' || rawName === '*8') {
+        // Soaring "Những trang sách đang mở" & calligraphy-brush roof: warm satin champagne-ivory aluminum!
+        col.setHex(rawName === '*8' ? 0xf2ede4 : 0xebe6dc);
+        roughness = rawName === '*8' ? 0.26 : 0.32;
+        metalness = rawName === '*8' ? 0.30 : 0.22;
+        clearcoat = 0.46;
+        clearcoatRoughness = 0.20;
+        envMapIntensity = 1.35;
+      } else if (rawName === '*7') {
+        // Central oval skylight glazing: cool sky-blue-silver reflective glass!
+        col.setHex(0x8bb6cf);
+        roughness = 0.03; metalness = 0.38; clearcoat = 1.0; envMapIntensity = 2.0; finalOpacity = 0.68;
+      } else if (rawName === '*1' || rawName === '*23' || low.includes('gray glass')) {
+        // Main terminal curtain wall low-E glazing: deep slate-blue reflective glass + subtle warm interior glow!
+        col.setHex(0x365066);
+        roughness = 0.03; metalness = 0.46; clearcoat = 1.0; envMapIntensity = 2.05; finalOpacity = 0.78;
+        emissiveHex = 0xffdfa8; emissiveIntensity = 0.09;
+      } else if (rawName === '*22') {
+        // Plaza reflective water mirror feature
+        col.setHex(0x1f6b80);
+        roughness = 0.02; metalness = 0.36; clearcoat = 1.0; envMapIntensity = 2.1; finalOpacity = 0.88;
+      } else if (rawName === '*29') {
+        // Signature perforated calligraphy mural screens (front facade art panels in page_09.webp)
+        col.setHex(0xb4b1a9);
+        roughness = 0.38; metalness = 0.62; envMapIntensity = 1.25;
+      } else if (rawName === '*4') {
+        // Crisp warm limestone-concrete station walls & structural fins
+        col.setHex(0xded9cf); roughness = 0.64; metalness = 0.06;
+      } else if (rawName === '*2') {
+        // Raised semicircular podium concrete apron
+        col.setHex(0xd4cfc5); roughness = 0.76; metalness = 0.04;
+      } else if (rawName === '<Gray6>2') {
+        // Recessed architectural concrete / structural piers
+        col.setHex(0x9ea2a6); roughness = 0.74; metalness = 0.12;
+      } else if (rawName === '*3') {
+        // Rich manicured emerald lawn panels on semicircular plaza
+        col.setHex(0x558442); roughness = 0.92; metalness = 0.0;
+      } else if (rawName === 'Celtis_australis_s cópia') {
+        // Fix glass-flagged plaza tree leaves -> rich natural sunlit foliage!
+        col.setHex(0x4f7d38); roughness = 0.84; metalness = 0.0; clearcoat = 0.0; finalOpacity = 1.0;
+      } else if (rawName === '430120') {
+        // Asphalt semicircular ring road & straight wings (matches connecting road asphalt seamlessly)
+        col.setHex(0x6e747c); roughness = 0.88; metalness = 0.04;
+      } else if (rawName === '430001__Marble' || rawName === '430002__Marble' || rawName === '*25') {
+        // Honed warm travertine / granite plaza paving
+        col.setHex(0xe8e2d7); roughness = 0.36; clearcoat = 0.35; envMapIntensity = 1.05;
+      } else if (rawName === '[Color_A12]1') {
+        // Terracotta timber pavilion roofs on semicircular plaza (page_07.webp)
+        col.setHex(0x8e4c3a); roughness = 0.58; metalness = 0.08;
+      } else if (rawName === '<Brown>1') {
+        col.setHex(0x744f34); roughness = 0.58; metalness = 0.05;
+      } else if (rawName === '<Brown>11') {
+        col.setHex(0xa37a49); roughness = 0.54; metalness = 0.06;
+      }
+    }
 
     const mat = new THREE.MeshPhysicalMaterial({
       color: col,
       map: mt.tex >= 0 ? textures[mt.tex] : null,
-      roughness: isGlass ? 0.05 : isMetal ? 0.28 : isMarble ? 0.24 : isMembrane ? 0.38 : isFoliage ? 0.72 : (mt.tex >= 0 ? 0.66 : 0.78),
-      metalness: isGlass ? 0.22 : isMetal ? 0.78 : isMarble ? 0.08 : 0.04,
-      clearcoat: isGlass ? 1.0 : isMarble ? 0.48 : isMembrane ? 0.22 : 0.0,
-      clearcoatRoughness: isGlass ? 0.04 : isMarble ? 0.18 : 0.28,
+      emissive: emissiveHex,
+      emissiveIntensity,
+      roughness,
+      metalness,
+      clearcoat,
+      clearcoatRoughness,
       ior: isGlass ? 1.52 : 1.45,
       reflectivity: isGlass ? 0.96 : isMarble ? 0.70 : 0.50,
-      envMapIntensity: isGlass ? 1.75 : isMetal ? 1.28 : isMarble ? 1.15 : 0.90,
-      transparent: isGlass && op < 0.96,
-      opacity: isGlass && op < 0.96 ? Math.max(0.46, op) : 1.0,
+      envMapIntensity,
+      transparent: isGlass && finalOpacity < 0.96,
+      opacity: finalOpacity,
       side: THREE.DoubleSide,
       shadowSide: THREE.FrontSide,
     });
@@ -93,7 +169,7 @@ export async function loadGaHaTinhSkp(targetGroup, {
       mat.depthWrite = false;
     }
 
-    // Procedural noise + panel seams (concrete/asphalt) OR subtle SSS translucency (membrane/foliage)
+    // Procedural noise + aluminum panel seams (roofs/concrete/asphalt) OR subtle SSS translucency (membrane/foliage)
     if (isMatteInfra || isMembrane || isFoliage) {
       const modeFlag = isFoliage ? 2 : isMembrane ? 1 : 0;
       mat.onBeforeCompile = (shader) => {
@@ -116,12 +192,13 @@ export async function loadGaHaTinhSkp(targetGroup, {
              float nFine   = skpHash(floor(vSkpWPos.xz * 2.1 + vSkpWPos.y * 1.6));
              diffuseColor.rgb *= (0.93 + 0.08 * nCoarse + 0.04 * nFine);
              ` : modeFlag === 1 ? `
-             // Tensile membrane / polycarbonate soft sunlit translucency lift
-             diffuseColor.rgb *= 1.03;
+             // Standing-seam champagne-aluminum / translucent canopy subtle panel cadence
+             float seam = smoothstep(0.0, 0.08, abs(fract(vSkpWPos.x / 6.0) - 0.5) * 2.0);
+             diffuseColor.rgb *= mix(0.955, 1.02, seam);
              ` : `
              // Foliage organic shade variation
              float nLf = skpHash(floor(vSkpWPos.xz * 1.4));
-             diffuseColor.rgb *= (0.88 + 0.22 * nLf);
+             diffuseColor.rgb *= (0.86 + 0.24 * nLf);
              `}`
           );
         if (modeFlag === 1 || modeFlag === 2) {
@@ -129,11 +206,11 @@ export async function loadGaHaTinhSkp(targetGroup, {
             '#include <emissivemap_fragment>',
             `#include <emissivemap_fragment>
              // Soft Subsurface Scattering (SSS) wrap approximation for sunlit canopy & foliage
-             totalEmissiveRadiance += diffuseColor.rgb * ${modeFlag === 1 ? '0.075' : '0.055'};`
+             totalEmissiveRadiance += diffuseColor.rgb * ${modeFlag === 1 ? '0.06' : '0.045'};`
           );
         }
       };
-      mat.customProgramCacheKey = () => 'hsr-skp-pbr-' + modeFlag;
+      mat.customProgramCacheKey = () => 'hsr-skp-pbr-v2-' + modeFlag;
     }
     return mat;
   });
