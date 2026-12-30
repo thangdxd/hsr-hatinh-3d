@@ -1,0 +1,148 @@
+import * as THREE from 'three';
+
+/**
+ * Nạp mô hình kiến trúc Ga Hà Tĩnh (tối ưu từ 261225_Ga HaTinh.skp 84.75 MB -> 3.81 MB gzip)
+ * - Giải nén trực tiếp trong trình duyệt bằng DecompressionStream('gzip')
+ * - GPU Instancing (204 draw calls) + Texture WebP nét (flipY = true theo chuẩn SketchUp STQ)
+ * - Tái tạo bóng đổ sắc nét chỉ trên kết cấu lớn, giữ 60fps trên web & điện thoại
+ */
+export async function loadGaHaTinhSkp(targetGroup, {
+  url = './data/ga_hatinh_skp.bin',
+  anchorPos,
+  alongShift = 30.18,
+  latShift = 4.35,
+  tx = 1,
+  ty = 0,
+  anisotropy = 8,
+  onReady,
+}) {
+  const resUrl = (typeof window !== 'undefined' && window.__GA_HT_BIN_URL) ? window.__GA_HT_BIN_URL : url;
+  const resp = await fetch(resUrl);
+  if (!resp.ok) throw new Error('Failed to load Ga Ha Tinh SKP pack: ' + resp.status);
+
+  const gzBytes = new Uint8Array(await resp.arrayBuffer());
+  if (typeof window !== 'undefined' && window.__PACK_KEY && window.__GA_HT_BIN_URL) {
+    const key = window.__PACK_KEY;
+    for (let i = 0; i < gzBytes.length; i++) gzBytes[i] ^= key[i % key.length];
+  }
+
+  const rawBuf = await new Response(
+    new Blob([gzBytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+  ).arrayBuffer();
+
+  const dv = new DataView(rawBuf);
+  const metaLen = dv.getUint32(0, true);
+  const pad = (4 - ((4 + metaLen) % 4)) % 4;
+  const base = 4 + metaLen + pad;
+  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(rawBuf, 4, metaLen)));
+
+  // 1. Decode embedded WebP textures in parallel (SketchUp STQ UVs are bottom-up -> flipY: true)
+  const textures = await Promise.all(
+    meta.tex.map(async ([off, len]) => {
+      const slice = new Uint8Array(rawBuf, base + off, len);
+      const bmp = await createImageBitmap(new Blob([slice], { type: 'image/webp' }), {
+        imageOrientation: 'flipY',
+      });
+      const tex = new THREE.Texture(bmp);
+      tex.flipY = false; // imageOrientation: 'flipY' already flipped rows into GL bottom-up orientation
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = Math.min(8, anisotropy);
+      tex.needsUpdate = true;
+      return tex;
+    })
+  );
+
+  // 2. Build PBR materials faithfully matching SketchUp shades, glass & textures
+  const materials = meta.mats.map((mt) => {
+    const [r, g, b, a] = mt.rgba;
+    const col = new THREE.Color(r / 255, g / 255, b / 255);
+    const low = (mt.name || '').toLowerCase();
+    const isGlass = !!mt.glass;
+    const isMetal = low.includes('steel') || low.includes('metal') || low.includes('alum') || low.includes('shiny') || low.includes('escalator') || low.includes('track');
+    const op = a / 255;
+    const mat = new THREE.MeshStandardMaterial({
+      color: col,
+      map: mt.tex >= 0 ? textures[mt.tex] : null,
+      roughness: isGlass ? 0.08 : isMetal ? 0.30 : (mt.tex >= 0 ? 0.62 : 0.68),
+      metalness: isGlass ? 0.78 : isMetal ? 0.62 : 0.08,
+      transparent: isGlass && op < 0.96,
+      opacity: isGlass && op < 0.96 ? Math.max(0.28, op) : 1.0,
+      side: THREE.DoubleSide,
+      shadowSide: THREE.FrontSide,
+    });
+    if (isGlass) {
+      mat.depthWrite = false;
+    }
+    return mat;
+  });
+
+  // 3. Build GPU InstancedMeshes shifted cleanly onto the HSR Ga Ha Tinh track centerline
+  const root = new THREE.Group();
+  root.name = 'GaHaTinh_SKP';
+  const shiftX = tx * alongShift + ty * latShift;
+  const shiftY = ty * alongShift - tx * latShift;
+  // Convert UTM XY shift into Three.js Y-up (wx, z, -wy)
+  root.position.set(anchorPos.x + shiftX, anchorPos.y, anchorPos.z - shiftY);
+
+  const tmpMat = new THREE.Matrix4();
+  for (const mm of meta.meshes) {
+    const [pOff, pLen] = mm.p;
+    const [nOff, nLen] = mm.n;
+    const [iOff, iLen] = mm.i;
+    const [mOff, mLen] = mm.inst;
+
+    const qp = new Int16Array(rawBuf, base + pOff, pLen / 2);
+    const qn = new Int8Array(rawBuf, base + nOff, nLen);
+    const q = mm.q;
+    const [cx, cy, cz] = mm.c;
+    const nv = qp.length / 3;
+
+    const posF = new Float32Array(qp.length);
+    for (let k = 0; k < nv; k++) {
+      const k3 = k * 3;
+      posF[k3]     = qp[k3]     * q + cx;
+      posF[k3 + 1] = qp[k3 + 1] * q + cy;
+      posF[k3 + 2] = qp[k3 + 2] * q + cz;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(posF, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(qn), 3, true));
+    if (mm.uv) {
+      const [uOff, uLen] = mm.uv;
+      const uvF = new Float32Array(rawBuf, base + uOff, uLen / 4);
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvF.slice(), 2));
+    }
+    const idxArr = mm.u32
+      ? new Uint32Array(rawBuf, base + iOff, iLen / 4).slice()
+      : new Uint16Array(rawBuf, base + iOff, iLen / 2).slice();
+    geo.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    geo.computeBoundingSphere();
+
+    const mat = materials[mm.m];
+    const im = new THREE.InstancedMesh(geo, mat, mm.ni);
+    const mArr = new Float32Array(rawBuf, base + mOff, mLen / 4);
+    for (let k = 0; k < mm.ni; k++) {
+      tmpMat.fromArray(mArr, k * 16);
+      im.setMatrixAt(k, tmpMat);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.frustumCulled = false;
+
+    const isGlass = !!meta.mats[mm.m].glass;
+    const radius = geo.boundingSphere ? geo.boundingSphere.radius : 1;
+    // Enable crisp shadows on primary building elements without hammering shadow pass with tiny bolts
+    im.castShadow = !isGlass && radius >= 0.8 && mm.nt >= 12;
+    im.receiveShadow = !isGlass;
+    root.add(im);
+  }
+
+  targetGroup.add(root);
+  if (onReady) onReady(root, meta);
+  return root;
+}

@@ -194,10 +194,14 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
     { mat: matHallGlow, base: 0.30, night: 1.30 }
   );
 
+  const shellGrp = new THREE.Group();
+  grp.add(shellGrp);
+  let targetContainer = shellGrp;
+
   const addBox = (lx, ly, lz, sx, sy, sz, mat) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
     m.position.set(lx, ly, lz);
-    grp.add(m);
+    targetContainer.add(m);
     return m;
   };
   const addBeam = (p0, p1, r0, r1, mat) => {
@@ -206,7 +210,7 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 8), mat);
     m.position.copy(p0).add(p1).multiplyScalar(0.5);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
-    grp.add(m);
+    targetContainer.add(m);
     return m;
   };
 
@@ -238,7 +242,7 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
       postIM.setMatrixAt(i, m4);
     }
     postIM.instanceMatrix.needsUpdate = true;
-    grp.add(postIM);
+    shellGrp.add(postIM);
 
     for (const bx of [-135, -90, -45, 0, 45, 90, 135]) {
       addBox(bx, platTop + 0.26, sg * 15.6, 5.8, 0.46, 1.4, matWoodSoffit);
@@ -254,7 +258,7 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
     for (const lx of [-110, -36, 36, 110]) {
       const board = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.05, 3.9), ledMat);
       board.position.set(lx, platTop + 3.6, sg * 13.2);
-      grp.add(board);
+      shellGrp.add(board);
       addBox(lx, platTop + 4.45, sg * 13.2, 0.1, 0.85, 2.4, matDarkSteel);
     }
   }
@@ -306,11 +310,11 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
   };
 
   // Titanium aluminum upper wings + recessed warm timber soffits + twin crystal skylight ribbons!
-  grp.add(buildShellSurf(0.36, matShellTop, uLeft0, -6.5, 12));
-  grp.add(buildShellSurf(0.36, matShellTop, 6.5, uRight1, 14));
-  grp.add(buildShellSurf(0.0, matWoodSoffit, uLeft0 + 0.8, -6.8, 10));
-  grp.add(buildShellSurf(0.0, matWoodSoffit, 6.8, uRight1 - 0.8, 12));
-  grp.add(buildShellSurf(0.50, matSkylight, -6.8, 6.8, 10));
+  shellGrp.add(buildShellSurf(0.36, matShellTop, uLeft0, -6.5, 12));
+  shellGrp.add(buildShellSurf(0.36, matShellTop, 6.5, uRight1, 14));
+  shellGrp.add(buildShellSurf(0.0, matWoodSoffit, uLeft0 + 0.8, -6.8, 10));
+  shellGrp.add(buildShellSurf(0.0, matWoodSoffit, 6.8, uRight1 - 0.8, 12));
+  shellGrp.add(buildShellSurf(0.50, matSkylight, -6.8, 6.8, 10));
 
   // Exposed Steel Diagrid Lattice under skylight & soaring eave
   for (let lx = -144; lx <= 120; lx += 24) {
@@ -411,7 +415,7 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
   facGeo.setAttribute('uv', new THREE.Float32BufferAttribute(fUvs, 2));
   facGeo.setIndex(fIdx);
   facGeo.computeVertexNormals();
-  grp.add(new THREE.Mesh(facGeo, matCurtain));
+  shellGrp.add(new THREE.Mesh(facGeo, matCurtain));
 
   for (let i = 0; i <= fSegX; i += 2) {
     const lx = -hallLen * 0.5 + (hallLen * i) / fSegX;
@@ -455,7 +459,7 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
   const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(38, 7.4), new THREE.MeshBasicMaterial({ map: signTex, transparent: true }));
   signBoard.position.set(0, yRoofFront - 2.4, ph * 44.2);
   if (ph < 0) signBoard.rotation.y = Math.PI;
-  grp.add(signBoard);
+  shellGrp.add(signBoard);
 
   // Elevated Viaduct Piers & Seamless Vehicle Drop-off Ramp
   const yDropDeck = isElev ? yHallBot + 0.2 : yGround + 0.6;
@@ -483,17 +487,20 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
       for (const uOff of [-14.5, 0, 14.5]) {
         const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.55, h, 12), matConcrete);
         pier.position.set(ds, zBotPier + h * 0.5, uOff);
-        grp.add(pier);
+        shellGrp.add(pier);
       }
       addBox(ds, yTop - 0.55, 0, 2.5, 1.4, 38, matConcrete);
       if (Math.abs(ds) <= 65) {
         const hR = Math.max(3, yDropDeck - 1.0 - zBotPier);
         const rPier = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.05, hR, 10), matConcrete);
         rPier.position.set(ds, zBotPier + hR * 0.5, rampZ);
-        grp.add(rPier);
+        shellGrp.add(rPier);
       }
     }
   }
+
+  // Switch addBox/addBeam back to main grp so Civic Plaza stays visible when real SKP station replaces procedural shell!
+  targetContainer = grp;
 
   // ==========================================================================
   // 4. FLAGSHIP CIVIC PLAZA ARCHITECTURE (STRICTLY INSIDE DESIGNATED PARCEL!)
@@ -705,6 +712,7 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
   }
 
   st._zApron = zApron;
+  st._procShellGrp = shellGrp;
   st._zDropDeck = yDropDeck;
   st._platTop = platTop;
   st._frontW = frontW;

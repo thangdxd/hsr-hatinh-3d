@@ -23,6 +23,7 @@ import {
   WEATHER_PRESETS,
 } from './landscape.js';
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
+import { loadGaHaTinhSkp } from './skp_loader.js';
 import { createLivelyWorld } from './life.js';
 
 const texLib = createPBRTextureLibrary();
@@ -1258,6 +1259,28 @@ buildAllStructures();
 buildConnectingRoads();
 buildModernTodDistrict({ CFG, getTerrainZ, V, targetGroup: stnTodG, nightGlowList: NIGHT_GLOW_MATS, texLib });
 buildPowerInfrastructure();
+
+// Load real Ga Ha Tinh SketchUp architecture (261225_Ga HaTinh.skp -> 3.81 MB instanced WebP pack)
+{
+  const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
+  const corHT = stHT && CORS[stHT.corridor];
+  if (stHT && corHT) {
+    const pHT = corHT.at(stHT.s);
+    loadGaHaTinhSkp(stnTodG, {
+      anchorPos: V(pHT.x, pHT.y, 0),
+      alongShift: 30.18,
+      latShift: 4.35,
+      tx: pHT.tx,
+      ty: pHT.ty,
+      anisotropy: renderer.capabilities.getMaxAnisotropy(),
+      onReady: () => {
+        if (stHT._procShellGrp) stHT._procShellGrp.visible = false;
+      },
+    }).catch((err) => {
+      console.warn('Ga Ha Tinh SKP pack load failed, keeping procedural shell:', err);
+    });
+  }
+}
 
 setLoadProgress(78, 'Đang khởi tạo 8 đoàn tàu chạy liên tục, 720 người đi bộ & rừng cây…');
 const { groupTrees, groupVillages, houseWallMat } = buildForestAndVillages({
