@@ -25,7 +25,7 @@ import {
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
 import { loadGaHaTinhSkp } from './skp_loader.js?v=20';
 import { buildTodInfluenceZones } from './tod_zones.js';
-import { loadExistingOsmConditions } from './existing_osm.js?v=20';
+import { loadExistingOsmConditions } from './existing_osm.js?v=21';
 import { createLivelyWorld } from './life.js?v=20';
 
 const texLib = createPBRTextureLibrary();
@@ -1378,6 +1378,7 @@ loadExistingOsmConditions({
   getTerrainZ,
   V,
   texLib,
+  sharedUniforms,
   excludeBuilding: (wx, wy) => {
     // Keep PA2 semicircular civic plaza & rear drop-off apron clear of OpenBuildings
     const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
