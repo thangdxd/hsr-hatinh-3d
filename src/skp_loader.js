@@ -8,6 +8,7 @@ import * as THREE from 'three';
  */
 export async function loadGaHaTinhSkp(targetGroup, {
   url = './data/ga_hatinh_skp.bin',
+  name = 'GaHaTinh_SKP',
   anchorPos,
   alongShift = 30.18,
   latShift = 4.35,
@@ -83,7 +84,7 @@ export async function loadGaHaTinhSkp(targetGroup, {
 
   // 3. Build GPU InstancedMeshes shifted cleanly onto the HSR Ga Ha Tinh track centerline
   const root = new THREE.Group();
-  root.name = 'GaHaTinh_SKP';
+  root.name = name;
   const shiftX = tx * alongShift + ty * latShift;
   const shiftY = ty * alongShift - tx * latShift;
   // Convert UTM XY shift into Three.js Y-up (wx, z, -wy)

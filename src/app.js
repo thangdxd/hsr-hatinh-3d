@@ -24,6 +24,7 @@ import {
 } from './landscape.js';
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
 import { loadGaHaTinhSkp } from './skp_loader.js';
+import { buildTodInfluenceZones } from './tod_zones.js';
 import { createLivelyWorld } from './life.js';
 
 const texLib = createPBRTextureLibrary();
@@ -143,6 +144,7 @@ const roadG       = new THREE.Group(); root.add(roadG);
 const powerG      = new THREE.Group(); root.add(powerG);
 const trainG      = new THREE.Group(); root.add(trainG);
 const lifeG       = new THREE.Group(); root.add(lifeG);
+const todZonesG   = new THREE.Group(); root.add(todZonesG);
 
 const STATE = {
   quality: 'high', // 'fast' | 'high' | 'cinema'
@@ -161,6 +163,7 @@ const STATE = {
     villages: true,
     water: true,
     labels: true,
+    todZones: true,
     xray: false,
   },
   curSta: 332231.7,
@@ -1260,27 +1263,45 @@ buildConnectingRoads();
 buildModernTodDistrict({ CFG, getTerrainZ, V, targetGroup: stnTodG, nightGlowList: NIGHT_GLOW_MATS, texLib });
 buildPowerInfrastructure();
 
-// Load real Ga Ha Tinh SketchUp architecture (261225_Ga HaTinh.skp -> 3.81 MB instanced WebP pack)
+// Load real Ga Ha Tinh SketchUp architecture & Depot / Bãi đỗ tàu (SKP -> instanced WebP packs)
 {
   const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
   const corHT = stHT && CORS[stHT.corridor];
   if (stHT && corHT) {
     const pHT = corHT.at(stHT.s);
+    const aniso = renderer.capabilities.getMaxAnisotropy();
     loadGaHaTinhSkp(stnTodG, {
+      url: './data/ga_hatinh_skp.bin',
+      name: 'GaHaTinh_SKP',
       anchorPos: V(pHT.x, pHT.y, 0),
       alongShift: 30.18,
       latShift: 4.35,
       tx: pHT.tx,
       ty: pHT.ty,
-      anisotropy: renderer.capabilities.getMaxAnisotropy(),
+      anisotropy: aniso,
       onReady: () => {
         if (stHT._procShellGrp) stHT._procShellGrp.visible = false;
       },
     }).catch((err) => {
       console.warn('Ga Ha Tinh SKP pack load failed, keeping procedural shell:', err);
     });
+    loadGaHaTinhSkp(stnTodG, {
+      url: './data/depot_hatinh_skp.bin',
+      name: 'DepotHaTinh_SKP',
+      anchorPos: V(pHT.x, pHT.y, 0),
+      alongShift: 30.18,
+      latShift: 4.35,
+      tx: pHT.tx,
+      ty: pHT.ty,
+      anisotropy: aniso,
+    }).catch((err) => {
+      console.warn('Depot Ha Tinh SKP pack load failed:', err);
+    });
   }
 }
+
+buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup: todZonesG });
+todZonesG.visible = STATE.layers.todZones;
 
 setLoadProgress(78, 'Đang khởi tạo 8 đoàn tàu chạy liên tục, 720 người đi bộ & rừng cây…');
 const { groupTrees, groupVillages, houseWallMat } = buildForestAndVillages({
@@ -1370,6 +1391,8 @@ const VIEWPOINT_CATEGORIES = [
       { id: 'ov_bay',   name: 'Vịnh Vũng Áng & Tàu biển', tag: 'Cảng Sơn Dương',      wx: 49200, wy: -28200, wz: 22, dist: 5600, yaw: -145, pitch: 28 },
       { id: 'ov_hs',    name: 'Dãy Hoành Sơn hùng vĩ',    tag: 'Đỉnh 722m sát biển',  wx: 51500, wy: -38500, wz: 380, dist: 6400, yaw: -155, pitch: 26 },
       { id: 'ov_hthub', name: 'Tổ hợp TOD Ga Hà Tĩnh',    tag: 'Km332+232',           s: 332231.7, dist: 1150, yaw: -122, pitch: 32 },
+      { id: 'tod_ht_r', name: 'Vòng tròn TOD Ga Hà Tĩnh', tag: 'S = 319 Ha · R=1–3km', s: 332231.7, dist: 6400, yaw: -138, pitch: 66 },
+      { id: 'tod_va_r', name: 'Vòng tròn TOD Ga Vũng Áng',tag: 'S = 187 Ha · R=1–3km', s: 390885.4, dist: 6400, yaw: -108, pitch: 66 },
       { id: 'ov_vahub', name: 'Nút giao liên hợp Vũng Áng',tag: 'Km390 – Km393',       s: 391400, dist: 2100, yaw: 128, pitch: 33 },
     ],
   },
@@ -1377,6 +1400,7 @@ const VIEWPOINT_CATEGORIES = [
     title: 'Nhà ga Quốc tế & Sân ga',
     items: [
       { id: 'st_ht',    name: 'Ga Hà Tĩnh – Mái cánh chim',tag: 'Km332+232 · +11,5m',  s: 332231.7, dist: 380, yaw: -126, pitch: 22 },
+      { id: 'st_htdep', name: 'Bãi đỗ tàu / Depot Hà Tĩnh',tag: 'Nhà xưởng & Bãi tàu SKP', wx: pHT.x - 1228, wy: pHT.y + 1476, wz: 8, dist: 560, yaw: -125, pitch: 29 },
       { id: 'st_htplat',name: 'Sân ke PSD & Khách đón tàu',tag: 'Cận cảnh ke ga 410m', wx: pHT.x - pHT.nx * 14.5 - pHT.tx * 35, wy: pHT.y - pHT.ny * 14.5 - pHT.ty * 35, wz: 14.5, dist: 34, yaw: (-pHT.dir * 180) / Math.PI + 162, pitch: 12 },
       { id: 'st_htplz', name: 'Quảng trường Ga & Đài phun nước',tag: 'Cảnh quan trong ô đất ga', wx: pHT.x - pHT.nx * 74, wy: pHT.y - pHT.ny * 74, wz: (CFG.stations[0]._zApron || 4) + 3, dist: 165, yaw: (-pHT.dir * 180) / Math.PI - 90, pitch: 22 },
       { id: 'st_va',    name: 'Ga Vũng Áng & Skybridge',  tag: 'Km390+885 · +36,3m',  s: 390885.4, dist: 460, yaw: 132, pitch: 22 },
@@ -2093,6 +2117,7 @@ const LAYER_DEFS = [
   ['villages',      'Làng mạc & Nhà dân 3D',              () => (villageG.visible = STATE.layers.villages)],
   ['water',         'Mặt biển Vũng Áng & Sông hồ',        () => (seaG.visible = STATE.layers.water)],
   ['labels',        'Nhãn địa danh & Cọc Lý trình',       () => {}],
+  ['todZones',      'Vòng tròn & Ranh giới TOD (R=1–3km)',() => (todZonesG.visible = STATE.layers.todZones)],
   ['xray',          'Xuyên thấu toàn bộ địa hình (X-Ray)',() => { XRAY_TUNNEL_MESHES.forEach((m) => (m.visible = STATE.layers.xray)); applyTerrainLayerState(); }],
 ];
 
