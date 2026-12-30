@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dự án ĐSTĐC Hà Tĩnh – Bản đồ 3D Hành lang Ga Hà Tĩnh · Vũng Áng · Đèo Ngang</title>
-  <link rel="stylesheet" href="./src/style.css?v=12">
+  <link rel="stylesheet" href="./src/style.css?v=17">
   <script type="importmap">
   {
     "imports": {
@@ -55,6 +55,9 @@
 
   <!-- Top-Right Circular Map Tools -->
   <nav class="map-tools">
+    <button class="circle-btn" id="btnStory" title="Thuyết minh ý tưởng kiến trúc Ga Hà Tĩnh PA2 (PDF)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8.5 7h8M8.5 11h6"/></svg>
+    </button>
     <button class="circle-btn" id="btnSearch" title="Tìm Lý trình Km hoặc Địa danh">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
     </button>
@@ -164,6 +167,48 @@
   <!-- Zoom-on-demand High-Res Streaming Pill -->
   <div class="sat-badge paper" id="satBadge"></div>
 
+  <!-- Story / Concept Presentation Modal (Ga Hà Tĩnh PA2 PDF) -->
+  <div class="story-backdrop" id="storyModal" aria-hidden="true">
+    <div class="story-dialog paper" role="dialog" aria-labelledby="storyTitle">
+      <div class="story-head">
+        <div>
+          <h2 id="storyTitle">Thuyết minh Phương án 2 – Ga Hà Tĩnh</h2>
+          <div class="story-sub">Cảm hứng: Những trang sách đang mở · Đại thi hào Nguyễn Du &amp; Tinh thần Ngã ba Đồng Lộc</div>
+        </div>
+        <div class="story-head-actions">
+          <button class="j-btn sec" id="btnStoryFly" title="Bay camera về góc chính diện Ga Hà Tĩnh PA2">📍 Xem trên 3D</button>
+          <button class="circle-btn story-close" id="btnStoryClose" title="Đóng (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="story-body">
+        <div class="story-stage">
+          <div class="story-img-wrap">
+            <img id="storyImg" src="" alt="Slide thuyết minh Ga Hà Tĩnh PA2">
+            <button class="story-nav prev" id="btnStoryPrev" title="Trang trước (←)">‹</button>
+            <button class="story-nav next" id="btnStoryNext" title="Trang tiếp (→)">›</button>
+            <div class="story-counter" id="storyCounter">01 / 11</div>
+          </div>
+          <div class="story-caption" id="storyCaption"></div>
+          <div class="story-thumbs" id="storyThumbs"></div>
+        </div>
+        <aside class="story-text">
+          <div class="brocade-bar" style="margin-bottom:12px"></div>
+          <h3>Câu chuyện thiết kế</h3>
+          <p>Lấy cảm hứng từ <b>truyền thống văn chương và di sản văn hóa của vùng đất Hà Tĩnh</b>, đặc biệt là dấu ấn của <b>Đại thi hào Nguyễn Du</b>, công trình được hình thành từ hình ảnh <b>những trang sách đang mở</b> – biểu tượng của tri thức, ký ức, văn hóa và sự tiếp nối qua các thế hệ.</p>
+          <p>Hình ảnh trang sách không chỉ được khai thác như một biểu tượng văn hóa mà còn được chuyển hóa thành ngôn ngữ tạo hình kiến trúc. Những lớp mái xếp chồng, các mặt phẳng gấp mở và những khoảng không gian đan xen gợi liên tưởng đến các trang văn đang chuyển động, nơi mỗi lớp kiến trúc mở ra một không gian và một trải nghiệm mới.</p>
+          <p><b>Ngòi bút lông</b>, với những đường nét đậm nhạt và chuyển động phóng khoáng, trở thành nguồn cảm hứng bổ trợ cho hình thái mái – thể hiện 4 đặc tính: <i>Đậm và mảnh · Chuyển động · Liên tục · Khởi đầu và kết thúc</i>.</p>
+          <p>Bên cạnh đó, <b>tinh thần Ngã ba Đồng Lộc</b> được lồng ghép thông qua ý niệm giao điểm và sự hội tụ của những hành trình. Những trục không gian giao thoa, kết nối quảng trường, nhà ga và công viên, gợi nhắc về một địa danh lịch sử nơi những con đường gặp nhau, đồng thời biểu đạt vai trò của nhà ga như một điểm kết nối con người và các vùng đất.</p>
+          <p>Từ sự kết hợp giữa <b>di sản văn chương Nguyễn Du</b> và <b>tinh thần lịch sử Đồng Lộc</b>, nhà ga được định hình như một công trình văn hóa – giao thông mang bản sắc Hà Tĩnh: nơi những trang ký ức được gìn giữ, những hành trình mới được mở ra và câu chuyện của vùng đất tiếp tục được viết nên qua từng chuyến đi.</p>
+          <div class="story-meta">
+            <div><b>Hồ sơ:</b> 20261412 – Ga Hà Tĩnh (Hoàng)</div>
+            <div><b>Mô hình 3D:</b> 3D CONCEPT GA HÀ TĨNH PA2</div>
+            <div><b>Cao độ ray / Mái đỉnh:</b> +11,50m / +26,52m</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="paper"></div>
 
@@ -171,6 +216,6 @@
   <script src="./data/hsr_data.js"></script>
   <script src="./data/regional_terrain.js"></script>
   <script src="./data/landmarks.js"></script>
-  <script type="module" src="./src/app.js?v=16"></script>
+  <script type="module" src="./src/app.js?v=17"></script>
 </body>
 </html>

@@ -12,6 +12,8 @@ export async function loadGaHaTinhSkp(targetGroup, {
   anchorPos,
   alongShift = 30.18,
   latShift = 4.35,
+  elevOffset = 0,
+  rotY = 0,
   tx = 1,
   ty = 0,
   anisotropy = 8,
@@ -88,7 +90,8 @@ export async function loadGaHaTinhSkp(targetGroup, {
   const shiftX = tx * alongShift + ty * latShift;
   const shiftY = ty * alongShift - tx * latShift;
   // Convert UTM XY shift into Three.js Y-up (wx, z, -wy)
-  root.position.set(anchorPos.x + shiftX, anchorPos.y, anchorPos.z - shiftY);
+  root.position.set(anchorPos.x + shiftX, anchorPos.y + elevOffset, anchorPos.z - shiftY);
+  if (rotY) root.rotation.y = rotY;
 
   const tmpMat = new THREE.Matrix4();
   for (const mm of meta.meshes) {

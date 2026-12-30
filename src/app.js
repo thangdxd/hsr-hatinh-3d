@@ -1264,27 +1264,52 @@ buildConnectingRoads();
 buildModernTodDistrict({ CFG, getTerrainZ, V, targetGroup: stnTodG, nightGlowList: NIGHT_GLOW_MATS, texLib });
 buildPowerInfrastructure();
 
-// Load real Ga Ha Tinh SketchUp architecture & Depot / Bãi đỗ tàu (SKP -> instanced WebP packs)
+// Load Ga Ha Tinh PA2 ("Những trang sách đang mở") & Depot / Bãi đỗ tàu (SKP -> instanced WebP packs)
+// Note: tod_hatinh_skp.bin removed per user request ("xóa mấy cái nhà TOD mới lod")
 {
   const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
   const corHT = stHT && CORS[stHT.corridor];
   if (stHT && corHT) {
     const pHT = corHT.at(stHT.s);
     const aniso = renderer.capabilities.getMaxAnisotropy();
+    const angHT = Math.atan2(pHT.ty, pHT.tx);
+
+    // Hide the 2 overlapping procedural Hà Tĩnh TOD blocks around Ga Hà Tĩnh PA2
+    for (const td of CFG.tods) {
+      if (td._grp && (td.id === 'tod_1797990350848' || td.id === 'tod_1798027972318')) {
+        td._grp.visible = false;
+      }
+    }
+
     loadGaHaTinhSkp(stnTodG, {
-      url: './data/ga_hatinh_skp.bin',
-      name: 'GaHaTinh_SKP',
+      url: './data/ga_hatinh_pa2.bin',
+      name: 'GaHaTinh_PA2_SKP',
       anchorPos: V(pHT.x, pHT.y, 0),
-      alongShift: 30.18,
-      latShift: 4.35,
+      alongShift: 0,
+      latShift: 0,
+      elevOffset: 0,
+      rotY: angHT,
       tx: pHT.tx,
       ty: pHT.ty,
       anisotropy: aniso,
-      onReady: () => {
-        if (stHT._procShellGrp) stHT._procShellGrp.visible = false;
+      onReady: (pa2Root) => {
+        // PA2 includes its own grand semicircular civic plaza & viaduct canopy -> hide procedural station & plaza
+        if (stHT._grp) stHT._grp.visible = false;
+        else if (stHT._procShellGrp) stHT._procShellGrp.visible = false;
+
+        // Grounded foundation skirt beneath PA2 raised podium (eg ~2.5m -> podium ~4.35m)
+        const skirtMat = new THREE.MeshStandardMaterial({ color: 0xbcb6aa, roughness: 0.86, metalness: 0.04 });
+        const frontSkirt = new THREE.Mesh(new THREE.CylinderGeometry(144.8, 147.2, 3.0, 48, 1, false, -Math.PI * 0.5, Math.PI), skirtMat);
+        frontSkirt.position.set(0, 2.85, 0.5);
+        frontSkirt.receiveShadow = true;
+        pa2Root.add(frontSkirt);
+        const rearSkirt = new THREE.Mesh(new THREE.CylinderGeometry(96.0, 98.2, 3.0, 40, 1, false, Math.PI * 0.5, Math.PI), skirtMat);
+        rearSkirt.position.set(0, 2.85, -1.5);
+        rearSkirt.receiveShadow = true;
+        pa2Root.add(rearSkirt);
       },
     }).catch((err) => {
-      console.warn('Ga Ha Tinh SKP pack load failed, keeping procedural shell:', err);
+      console.warn('Ga Ha Tinh PA2 SKP pack load failed, keeping procedural shell:', err);
     });
     loadGaHaTinhSkp(stnTodG, {
       url: './data/depot_hatinh_skp.bin',
@@ -1298,26 +1323,6 @@ buildPowerInfrastructure();
     }).catch((err) => {
       console.warn('Depot Ha Tinh SKP pack load failed:', err);
     });
-    loadGaHaTinhSkp(stnTodG, {
-      url: './data/tod_hatinh_skp.bin',
-      name: 'TodHaTinh_SKP',
-      anchorPos: V(pHT.x, pHT.y, 0),
-      alongShift: 30.18,
-      latShift: 4.35,
-      tx: pHT.tx,
-      ty: pHT.ty,
-      anisotropy: aniso,
-      onReady: () => {
-        // Hide the 2 overlapping procedural Hà Tĩnh TOD tower blocks once real SKP master plan loads
-        for (const td of CFG.tods) {
-          if (td._grp && (td.id === 'tod_1797990350848' || td.id === 'tod_1798027972318')) {
-            td._grp.visible = false;
-          }
-        }
-      },
-    }).catch((err) => {
-      console.warn('TOD Ha Tinh SKP pack load failed:', err);
-    });
   }
 }
 
@@ -1327,6 +1332,20 @@ loadExistingOsmConditions({
   getTerrainZ,
   V,
   texLib,
+  excludeBuilding: (wx, wy) => {
+    // Keep PA2 semicircular civic plaza & rear drop-off apron clear of OpenBuildings
+    const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
+    const corHT = stHT && CORS[stHT.corridor];
+    if (!stHT || !corHT) return false;
+    const pHT = corHT.at(stHT.s);
+    const dx = wx - pHT.x, dy = wy - pHT.y;
+    const lx = dx * pHT.tx + dy * pHT.ty;
+    const lz = -(dx * pHT.nx + dy * pHT.ny); // +Z = main semicircular plaza (phia=+1)
+    if (lz >= -20 && Math.hypot(lx, lz - 5) < 176) return true;
+    if (lz < -20 && Math.hypot(lx, lz + 5) < 116) return true;
+    if (Math.abs(lx) < 365 && Math.abs(lz) < 30) return true;
+    return false;
+  },
 }).catch((err) => {
   console.warn('Existing OSM conditions pack load failed:', err);
 });
@@ -1430,10 +1449,10 @@ const VIEWPOINT_CATEGORIES = [
   {
     title: 'Nhà ga Quốc tế & Sân ga',
     items: [
-      { id: 'st_ht',    name: 'Ga Hà Tĩnh – Mái cánh chim',tag: 'Km332+232 · +11,5m',  s: 332231.7, dist: 380, yaw: -126, pitch: 22 },
+      { id: 'st_ht',    name: 'Ga Hà Tĩnh (PA2 – Trang sách mở)',tag: 'Km332+232 · +11,5m',  s: 332231.7, dist: 430, yaw: -128, pitch: 24 },
       { id: 'st_htdep', name: 'Bãi đỗ tàu / Depot Hà Tĩnh',tag: 'Nhà xưởng & Bãi tàu SKP', wx: pHT.x - 1228, wy: pHT.y + 1476, wz: 8, dist: 560, yaw: -125, pitch: 29 },
       { id: 'st_htplat',name: 'Sân ke PSD & Khách đón tàu',tag: 'Cận cảnh ke ga 410m', wx: pHT.x - pHT.nx * 14.5 - pHT.tx * 35, wy: pHT.y - pHT.ny * 14.5 - pHT.ty * 35, wz: 14.5, dist: 34, yaw: (-pHT.dir * 180) / Math.PI + 162, pitch: 12 },
-      { id: 'st_htplz', name: 'Quảng trường Ga & Đài phun nước',tag: 'Cảnh quan trong ô đất ga', wx: pHT.x - pHT.nx * 74, wy: pHT.y - pHT.ny * 74, wz: (CFG.stations[0]._zApron || 4) + 3, dist: 165, yaw: (-pHT.dir * 180) / Math.PI - 90, pitch: 22 },
+      { id: 'st_htplz', name: 'Quảng trường bán nguyệt PA2',tag: 'Mặt đứng & Trục chính', wx: pHT.x - pHT.nx * 105, wy: pHT.y - pHT.ny * 105, wz: 6.5, dist: 210, yaw: (-pHT.dir * 180) / Math.PI - 90, pitch: 21 },
       { id: 'st_va',    name: 'Ga Vũng Áng & Skybridge',  tag: 'Km390+885 · +36,3m',  s: 390885.4, dist: 460, yaw: 132, pitch: 22 },
       { id: 'st_vanat', name: 'Ga ĐS Quốc gia Vũng Áng',  tag: 'Hành khách chuyển tàu', wx: NR_STATE?.hubPt?.x || 46340, wy: NR_STATE?.hubPt?.y || -30620, wz: 28, dist: 290, yaw: 125, pitch: 21 },
       { id: 'st_vafgt', name: 'Tháp kính TOD & Ga Hàng',  tag: 'Bãi Container & Cẩu', wx: 49751, wy: -28470, wz: 18, dist: 480, yaw: -125, pitch: 27 },
@@ -2182,6 +2201,74 @@ function initUI() {
   $('#attrPill').onclick = () => togglePopover('popHelp', 'btnHelp');
   $('#btnWalk').onclick = () => toggleWalkMode();
 
+  // PA2 Architectural Storytelling Modal (20261412-GA HA TINH Hoàng.pdf)
+  const PA2_SLIDES = [
+    ['page_01.webp', 'Trang 01 · Bìa phương án – Ga Hà Tĩnh (Phần nhà ga hành khách)'],
+    ['page_02.webp', 'Trang 02 · Mặt bằng tổng thể Tầng 1 (Sảnh đón, bán vé, VIP, dịch vụ, kỹ thuật)'],
+    ['page_03.webp', 'Trang 03 · Mặt bằng Tầng 2 (Khối văn phòng, hành chính, quản lý điều hành)'],
+    ['page_04.webp', 'Trang 04 · Mặt bằng tổng thể & Quảng trường bán nguyệt'],
+    ['page_05.webp', 'Trang 05 · Mặt đứng hướng tiếp cận chính, phụ và hai mặt bên'],
+    ['page_06.webp', 'Trang 06 · Mặt cắt kỹ thuật A-A & B-B'],
+    ['page_07.webp', 'Trang 07 · Phối cảnh tổng thể – Ý tưởng Những trang sách đang mở'],
+    ['page_08.webp', 'Trang 08 · Phối cảnh góc chim bay – Giao điểm hành trình & Mái ngòi bút'],
+    ['page_09.webp', 'Trang 09 · Mặt đứng chính từ quảng trường bán nguyệt'],
+    ['page_10.webp', 'Trang 10 · Phối cảnh không gian tiếp cận & mảng phù điêu thư pháp'],
+    ['page_11.webp', 'Trang 11 · Mặt đứng hướng tiếp cận phụ & mái cầu vượt đường sắt'],
+  ];
+  const storyModal = $('#storyModal');
+  const storyImg = $('#storyImg');
+  const storyCounter = $('#storyCounter');
+  const storyCaption = $('#storyCaption');
+  const storyThumbs = $('#storyThumbs');
+  let storyIdx = 6; // Default right on hero concept render (Trang 07)!
+  let thumbsBuilt = false;
+  function renderStorySlide(idx) {
+    storyIdx = (idx + PA2_SLIDES.length) % PA2_SLIDES.length;
+    const [fn, cap] = PA2_SLIDES[storyIdx];
+    storyImg.src = `./assets/pa2_story/${fn}`;
+    storyCounter.textContent = `${String(storyIdx + 1).padStart(2, '0')} / ${PA2_SLIDES.length}`;
+    storyCaption.textContent = cap;
+    storyThumbs?.querySelectorAll('.story-thumb').forEach((el, i) => el.classList.toggle('active', i === storyIdx));
+  }
+  function openStory(idx) {
+    closeAllPopovers();
+    if (!thumbsBuilt && storyThumbs) {
+      PA2_SLIDES.forEach(([fn, cap], i) => {
+        const b = document.createElement('button');
+        b.className = 'story-thumb';
+        b.title = cap;
+        b.innerHTML = `<img src="./assets/pa2_story/${fn}" alt="${cap}" loading="lazy">`;
+        b.onclick = () => renderStorySlide(i);
+        storyThumbs.appendChild(b);
+      });
+      thumbsBuilt = true;
+    }
+    renderStorySlide(typeof idx === 'number' ? idx : storyIdx);
+    storyModal?.classList.add('open');
+    storyModal?.setAttribute('aria-hidden', 'false');
+    $('#btnStory')?.classList.add('active');
+  }
+  function closeStory() {
+    storyModal?.classList.remove('open');
+    storyModal?.setAttribute('aria-hidden', 'true');
+    $('#btnStory')?.classList.remove('active');
+  }
+  $('#btnStory')?.addEventListener('click', () => (storyModal?.classList.contains('open') ? closeStory() : openStory()));
+  $('#btnStoryClose')?.addEventListener('click', closeStory);
+  $('#btnStoryPrev')?.addEventListener('click', () => renderStorySlide(storyIdx - 1));
+  $('#btnStoryNext')?.addEventListener('click', () => renderStorySlide(storyIdx + 1));
+  $('#btnStoryFly')?.addEventListener('click', () => {
+    closeStory();
+    flyToTarget(pHT.x, pHT.y, pHT.z, 430, -128, 24);
+  });
+  storyModal?.addEventListener('click', (e) => { if (e.target === storyModal) closeStory(); });
+  window.addEventListener('keydown', (e) => {
+    if (!storyModal?.classList.contains('open')) return;
+    if (e.key === 'Escape') { closeStory(); e.stopPropagation(); }
+    else if (e.key === 'ArrowLeft') renderStorySlide(storyIdx - 1);
+    else if (e.key === 'ArrowRight') renderStorySlide(storyIdx + 1);
+  });
+
   const lHost = $('#layerList');
   lHost.innerHTML = '';
   for (const [k, label, fn] of LAYER_DEFS) {
@@ -2336,8 +2423,8 @@ function initUI() {
 
 initUI();
 
-// Open right on the upgraded International Ga Hà Tĩnh Gull-Wing Terminal & Bustling Plaza!
-flyToTarget(pHT.x, pHT.y, pHT.z, 370, -126, 22, true);
+// Open right on Ga Hà Tĩnh PA2 ("Những trang sách đang mở") & semicircular plaza!
+flyToTarget(pHT.x, pHT.y, pHT.z, 430, -128, 24, true);
 updateStaUI(332231.7);
 document.querySelector('.vp-card[data-id="st_ht"]')?.classList.add('active');
 

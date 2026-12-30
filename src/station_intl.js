@@ -712,6 +712,7 @@ export function buildInternationalStation({ cor, st, getTerrainZ, V, targetGroup
   }
 
   st._zApron = zApron;
+  st._grp = grp;
   st._procShellGrp = shellGrp;
   st._zDropDeck = yDropDeck;
   st._platTop = platTop;

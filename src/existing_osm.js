@@ -11,6 +11,7 @@ export async function loadExistingOsmConditions({
   getTerrainZ,
   V,
   texLib,
+  excludeBuilding,
   onReady,
 }) {
   const res = await fetch(url);
@@ -49,6 +50,7 @@ export async function loadExistingOsmConditions({
     let cx = 0, cy = 0;
     for (let i = 0; i < n; i++) { cx += pts[i * 2]; cy += pts[i * 2 + 1]; }
     cx /= n; cy /= n;
+    if (excludeBuilding && excludeBuilding(cx, cy)) continue;
     const zBase = getTerrainZ(cx, cy) - 0.8; // sink footing slightly on slopes
     const zTop = zBase + 0.8 + (h || 6.5);
 
