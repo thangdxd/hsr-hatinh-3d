@@ -23,10 +23,11 @@ import {
   WEATHER_PRESETS,
 } from './landscape.js';
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
-import { loadGaHaTinhSkp } from './skp_loader.js?v=20';
+import { loadGaHaTinhSkp } from './skp_loader.js?v=22';
 import { buildTodInfluenceZones } from './tod_zones.js';
-import { loadExistingOsmConditions } from './existing_osm.js?v=21';
+import { loadExistingOsmConditions } from './existing_osm.js?v=22';
 import { createLivelyWorld } from './life.js?v=20';
+import { createCinematicFxSystem } from './cinematic_fx.js?v=22';
 
 const texLib = createPBRTextureLibrary();
 
@@ -86,7 +87,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd4e4ec);
-scene.fog = new THREE.FogExp2(0xd4e4ec, 0.000021);
+scene.fog = new THREE.FogExp2(0xd4e4ec, 0.000038);
 
 const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 1.2, 240000);
 const controls = new OrbitControls(camera, cv);
@@ -112,7 +113,8 @@ sunLight.shadow.camera.right = shR;
 sunLight.shadow.camera.top = shR;
 sunLight.shadow.camera.bottom = -shR;
 sunLight.shadow.bias = -0.00035;
-sunLight.shadow.normalBias = 0.05;
+sunLight.shadow.normalBias = 0.04;
+sunLight.shadow.radius = 2.6; // Soft realistic space-frame & viaduct architectural shadows
 scene.add(sunLight);
 scene.add(sunLight.target);
 const fillLight = new THREE.DirectionalLight(0xbae6fd, 0.52);
@@ -125,7 +127,7 @@ const sharedUniforms = {
   uSunCol: { value: new THREE.Color(0xfff5e4) },
   uSkyCol: { value: new THREE.Color(0xd4e4ec) },
   uFogCol: { value: new THREE.Color(0xd4e4ec) },
-  uFogDensity: { value: 0.000021 },
+  uFogDensity: { value: 0.000038 },
   uNight: { value: 0.0 },
   uWetness: { value: 0.0 },
 };
@@ -178,12 +180,14 @@ let composer = null;
 let n8aoPass = null;
 let sharpenPass = null;
 
-// Ported from URD.Map FS_F post-sharpen + crisp filmic contrast & vibrance!
+// Architectural Visualization Post-Processing Pass:
+// Unsharp micro-clarity + shadow-lift toe (keeps viaduct/concourse shadow detail)
+// + modern cool-teal/warm-amber split-tone LUT + selective LED highlight pop!
 const URDSharpenGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
-    uSharp: { value: 0.36 },
+    uSharp: { value: 0.40 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -202,12 +206,33 @@ const URDSharpenGradeShader = {
         texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb +
         texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb
       );
+      // 1) Crisp unsharp micro-clarity on space-frame steel, glass mullions & roof ribs
       c += clamp((c - avg) * uSharp, -0.09, 0.09);
+
+      // 2) Shadow-lift toe curve (retains readable concrete & steel detail under viaducts & canopies)
+      c = max(c, vec3(0.0));
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float shMask = 1.0 - smoothstep(0.0, 0.36, luma);
+      c = mix(c, pow(c, vec3(0.90)) + vec3(0.012, 0.014, 0.018), shMask * 0.55);
+
+      // 3) Modern ArchViz Split-Tone LUT: cool teal-slate shadows <-> warm golden sunlit highlights
+      float hiMask = smoothstep(0.42, 0.92, luma);
+      vec3 shTint = vec3(0.955, 0.990, 1.045);
+      vec3 hiTint = vec3(1.038, 1.008, 0.952);
+      c *= mix(vec3(1.0), shTint, shMask * 0.65);
+      c *= mix(vec3(1.0), hiTint, hiMask * 0.70);
+
+      // 4) Gentle filmic S-curve + selective vibrance / LED signboard highlight pop
+      float satBoost = 1.09 + hiMask * 0.08;
       float g = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(vec3(g), c, 1.08);
-      c = (c - 0.5) * 1.04 + 0.5;
+      c = mix(vec3(g), c, satBoost);
+      c = (c - 0.5) * 1.06 + 0.5;
+      float ledMask = smoothstep(0.76, 1.0, max(c.r, max(c.g, c.b))) * smoothstep(0.25, 0.75, length(c - vec3(g)));
+      c += c * ledMask * 0.10;
+
+      // 5) Subtle optical vignette
       vec2 v = vUv - 0.5;
-      c *= 1.0 - dot(v, v) * 0.14;
+      c *= 1.0 - dot(v, v) * 0.13;
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }
   `,
@@ -233,9 +258,9 @@ function rebuildPostProcessing() {
       n8aoPass.configuration.aoSamples = 8;
       n8aoPass.configuration.denoiseSamples = 4;
       n8aoPass.configuration.denoiseRadius = 6;
-      n8aoPass.configuration.aoRadius = 10.0;
+      n8aoPass.configuration.aoRadius = 8.5;
       n8aoPass.configuration.distanceFalloff = 1.0;
-      n8aoPass.configuration.intensity = 1.9;
+      n8aoPass.configuration.intensity = 2.15;
       composer.addPass(n8aoPass);
     } else {
       composer.addPass(new RenderPass(scene, camera));
@@ -1445,6 +1470,10 @@ const livelyWorld = createLivelyWorld({
   },
 });
 
+const cinematicFx = createCinematicFxSystem({
+  scene, MASTER_LINE, masterAt, CORS, CFG, V, sharedUniforms,
+});
+
 const envSys = createEnvironmentSystem({
   scene, renderer, sun: sunLight, hemi: hemiLight, fill: fillLight, sharedUniforms, houseWallMat,
 });
@@ -2529,6 +2558,11 @@ renderer.setAnimationLoop(() => {
 
   // Dynamic Shadow Frustum (modeled on URD.Map R = clamp(dist*1.15, 55, 900) on 4096x4096!)
   const camDist = camera.position.distanceTo(controls.target);
+  cinematicFx.fxGroup.visible = STATE.compareMode === 'hsr' && STATE.layers.rail;
+  if (cinematicFx.fxGroup.visible) {
+    const sunElev = Math.max(0, envSys.getSunDir().y);
+    cinematicFx.update(dt, camDist, livelyWorld.trains, sunElev * 1.45);
+  }
   const dynR = Math.max(55, Math.min(900, camDist * 1.15));
   if (Math.abs(dynR - lastDynShR) > lastDynShR * 0.12) {
     lastDynShR = dynR;

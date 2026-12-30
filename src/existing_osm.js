@@ -85,7 +85,7 @@ export async function loadExistingOsmConditions({
     const r1 = hashB(bi, 1), r2 = hashB(bi, 2), r3 = hashB(bi, 3);
     const zGround = getTerrainZ(cx, cy);
     const footSink = 1.0;
-    const bldgH = kind === 1 ? Math.max(5.5, h || 7.5) : Math.max(3.6, (h || 5.8) * (0.78 + r3 * 0.28));
+    const bldgH = kind === 1 ? Math.max(5.5, h || 7.5) : Math.max(4.0, (h || 5.8) * (0.94 + r3 * 0.22));
     const zBase = zGround - footSink;
     const zTop = zGround + bldgH;
 
@@ -237,10 +237,10 @@ export async function loadExistingOsmConditions({
              // Ground floor shopfront/door tall dark opening on front bays
              float isDoor = step(vRelH, 2.25) * step(0.05, vRelH) * step(0.62, cellSeed)
                           * (1.0 - smoothstep(-fw.x, fw.x, abs(wf.x - 0.50) - 0.25));
-             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.79, 0.73), frameM * hasWin * 0.55);
-             vec3 winGlass = mix(vec3(0.11, 0.17, 0.24), vec3(0.20, 0.27, 0.34), wf.y);
-             diffuseColor.rgb = mix(diffuseColor.rgb, winGlass, glassM * hasWin * 0.88);
-             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.14, 0.11), isDoor * 0.72);
+             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.72, 0.65), frameM * hasWin * 0.62);
+             vec3 winGlass = mix(vec3(0.035, 0.055, 0.095), vec3(0.08, 0.13, 0.20), wf.y);
+             diffuseColor.rgb = mix(diffuseColor.rgb, winGlass, glassM * hasWin * 0.94);
+             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.075, 0.055), isDoor * 0.85);
              obLit = step(0.58, cellSeed) * glassM * hasWin;
            }`
         )

@@ -60,19 +60,30 @@ export async function loadGaHaTinhSkp(targetGroup, {
     })
   );
 
-  // 2. Build PBR materials faithfully matching SketchUp shades, glass & textures
+  // 2. Build ArchViz PBR materials (MeshPhysicalMaterial clearcoat glass/curtain walls,
+  //    polished marble sheen, procedural concrete/asphalt micro-noise, & tensile canopy/foliage SSS!)
   const materials = meta.mats.map((mt) => {
     const [r, g, b, a] = mt.rgba;
     const col = new THREE.Color(r / 255, g / 255, b / 255);
     const low = (mt.name || '').toLowerCase();
     const isGlass = !!mt.glass;
     const isMetal = low.includes('steel') || low.includes('metal') || low.includes('alum') || low.includes('shiny') || low.includes('escalator') || low.includes('track');
+    const isMarble = low.includes('marble') || low.includes('granite') || low.includes('terrazzo') || low.includes('tile') || low.includes('430001') || low.includes('430002');
+    const isMembrane = low.includes('membrane') || low.includes('poly') || low.includes('cladding') || low.includes('fabric') || low === '*8' || low === '*7';
+    const isFoliage = low.includes('hedge') || low.includes('branch') || low.includes('celtis') || low.includes('leaf') || low.includes('tree');
+    const isMatteInfra = !isGlass && !isMetal && !isMarble && !isMembrane && !isFoliage;
     const op = a / 255;
-    const mat = new THREE.MeshStandardMaterial({
+
+    const mat = new THREE.MeshPhysicalMaterial({
       color: col,
       map: mt.tex >= 0 ? textures[mt.tex] : null,
-      roughness: isGlass ? 0.08 : isMetal ? 0.30 : (mt.tex >= 0 ? 0.62 : 0.68),
-      metalness: isGlass ? 0.78 : isMetal ? 0.62 : 0.08,
+      roughness: isGlass ? 0.05 : isMetal ? 0.28 : isMarble ? 0.24 : isMembrane ? 0.38 : isFoliage ? 0.72 : (mt.tex >= 0 ? 0.66 : 0.78),
+      metalness: isGlass ? 0.22 : isMetal ? 0.78 : isMarble ? 0.08 : 0.04,
+      clearcoat: isGlass ? 1.0 : isMarble ? 0.48 : isMembrane ? 0.22 : 0.0,
+      clearcoatRoughness: isGlass ? 0.04 : isMarble ? 0.18 : 0.28,
+      ior: isGlass ? 1.52 : 1.45,
+      reflectivity: isGlass ? 0.96 : isMarble ? 0.70 : 0.50,
+      envMapIntensity: isGlass ? 1.75 : isMetal ? 1.28 : isMarble ? 1.15 : 0.90,
       transparent: isGlass && op < 0.96,
       opacity: isGlass && op < 0.96 ? Math.max(0.46, op) : 1.0,
       side: THREE.DoubleSide,
@@ -80,6 +91,49 @@ export async function loadGaHaTinhSkp(targetGroup, {
     });
     if (isGlass) {
       mat.depthWrite = false;
+    }
+
+    // Procedural noise + panel seams (concrete/asphalt) OR subtle SSS translucency (membrane/foliage)
+    if (isMatteInfra || isMembrane || isFoliage) {
+      const modeFlag = isFoliage ? 2 : isMembrane ? 1 : 0;
+      mat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vSkpWPos;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkpWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+             varying vec3 vSkpWPos;
+             float skpHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+             ${modeFlag === 0 ? `
+             // Subtle concrete / asphalt procedural noise to eliminate plastic flatness
+             float nCoarse = skpHash(floor(vSkpWPos.xz * 0.35 + vSkpWPos.y * 0.2));
+             float nFine   = skpHash(floor(vSkpWPos.xz * 2.1 + vSkpWPos.y * 1.6));
+             diffuseColor.rgb *= (0.93 + 0.08 * nCoarse + 0.04 * nFine);
+             ` : modeFlag === 1 ? `
+             // Tensile membrane / polycarbonate soft sunlit translucency lift
+             diffuseColor.rgb *= 1.03;
+             ` : `
+             // Foliage organic shade variation
+             float nLf = skpHash(floor(vSkpWPos.xz * 1.4));
+             diffuseColor.rgb *= (0.88 + 0.22 * nLf);
+             `}`
+          );
+        if (modeFlag === 1 || modeFlag === 2) {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+             // Soft Subsurface Scattering (SSS) wrap approximation for sunlit canopy & foliage
+             totalEmissiveRadiance += diffuseColor.rgb * ${modeFlag === 1 ? '0.075' : '0.055'};`
+          );
+        }
+      };
+      mat.customProgramCacheKey = () => 'hsr-skp-pbr-' + modeFlag;
     }
     return mat;
   });
