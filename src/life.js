@@ -238,7 +238,36 @@ export function createLivelyWorld({
       );
     }
 
-    // Forecourt Plaza pedestrians strictly INSIDE the designated [-106..+106] x [52..frontW-4] plaza!
+    // Forecourt Plaza pedestrians:
+    if (st.id === 'ga_ha_tinh') {
+      // PA2 Semicircular Civic Promenade (open curved apron R=118..146m, avoiding fan hall & ring road!)
+      const zPA2 = 4.38;
+      const arcWalk = (rMid, a0Deg, a1Deg, cnt, spread = 2.6) => {
+        const segs = 12;
+        for (let k = 0; k < segs; k++) {
+          const a0 = ((a0Deg + (a1Deg - a0Deg) * (k / segs)) * Math.PI) / 180;
+          const a1 = ((a0Deg + (a1Deg - a0Deg) * ((k + 1) / segs)) * Math.PI) / 180;
+          const r = rMid + (rand() - 0.5) * spread;
+          const lx0 = Math.sin(a0) * r, lz0 = Math.cos(a0) * r;
+          const lx1 = Math.sin(a1) * r, lz1 = Math.cos(a1) * r;
+          addLinearWalkers(
+            pC.x + pC.tx * lx0 - pC.nx * lz0, pC.y + pC.ty * lx0 - pC.ny * lz0, zPA2,
+            pC.x + pC.tx * lx1 - pC.nx * lz1, pC.y + pC.ty * lx1 - pC.ny * lz1, zPA2,
+            Math.max(2, Math.round(cnt / segs)), spread * 0.65
+          );
+        }
+      };
+      arcWalk(122, -62, 62, 60, 4.2);
+      arcWalk(142, -72, 72, 48, 3.0);
+      // Central forecourt axis strollers between terminal main doors (lz=96) and ring road sidewalk (lz=146)
+      for (const sd of [-1, 1]) {
+        const wx0 = pC.x + pC.tx * (sd * 14) - pC.nx * 96, wy0 = pC.y + pC.ty * (sd * 14) - pC.ny * 96;
+        const wx1 = pC.x + pC.tx * (sd * 14) - pC.nx * 146, wy1 = pC.y + pC.ty * (sd * 14) - pC.ny * 146;
+        addLinearWalkers(wx0, wy0, zPA2, wx1, wy1, zPA2, 16, 4.0);
+      }
+      continue;
+    }
+    // Procedural stations (e.g. Ga Vũng Áng) strictly INSIDE [-106..+106] x [52..frontW-4] plaza!
     // Split along paved concourse & side gardens so walkers never walk through the central Lotus Water Pool!
     const frontW = st._frontW || 84;
     const poolMidZ = ph * ((56 + frontW - 14) * 0.5);
@@ -407,7 +436,7 @@ export function createLivelyWorld({
   const vehTracks = [];
   // Connecting roads
   for (const rd of CFG.roads) {
-    if (!rd.points || rd.points.length < 2) continue;
+    if (!rd.points || rd.points.length < 2 || rd._skipAutoTraffic) continue;
     const poly = [];
     for (let k = 0; k < rd.points.length - 1; k++) {
       const [ax, ay] = rd.points[k], [bx, by] = rd.points[k + 1];
@@ -427,6 +456,51 @@ export function createLivelyWorld({
     const frontW = st._frontW || 84;
     const zPlaza = (st._zApron || getTerrainZ(pC.x, pC.y) + 0.55) + 0.12;
     const zDrop = st._zDropDeck || zPlaza;
+
+    if (st.id === 'ga_ha_tinh') {
+      // Continuous mathematically exact PA2 15m boulevard:
+      // NW wing (-702.22 -> -170, lz=28.5) -> fillet Rf=15 -> semicircle R_mid=160.5 -> fillet Rf=15 -> SE wing (+170 -> +820)
+      const toW = (lx, lz, z) => [pC.x + pC.tx * lx - pC.nx * lz, pC.y + pC.ty * lx - pC.ny * lz, z];
+      const zForWing = (lx) => {
+        const ext = Math.max(0, Math.abs(lx) - 357.24);
+        if (ext <= 0) return 4.30;
+        const [wx, wy] = toW(lx, 28.5, 0);
+        const zEnd = getTerrainZ(wx, wy) + 1.1;
+        const u = Math.min(1, ext / 110);
+        const sm = u * u * (3 - 2 * u);
+        return 4.30 + (zEnd - 4.30) * sm;
+      };
+      const pa2Poly = [];
+      // 1) NW straight wing
+      for (let lx = -700; lx <= -172; lx += 16) pa2Poly.push(toW(lx, 28.5, zForWing(lx)));
+      // 2) NW circular fillet centered at (-170.0, 43.5), Rf=15m
+      const aTan = Math.atan2(43.5, 170.0); // ~0.2505 rad
+      const aNW0 = -Math.PI * 0.5;
+      const aNW1 = -aTan;
+      for (let k = 0; k <= 10; k++) {
+        const a = aNW0 + (aNW1 - aNW0) * (k / 10);
+        pa2Poly.push(toW(-170.0 + Math.cos(a) * 15.0, 43.5 + Math.sin(a) * 15.0, 4.30));
+      }
+      // 3) Main semicircular ring road centered at (0, 0), R_mid = 160.50m (R_in=153, R_out=168)
+      const th0 = Math.PI - aTan;
+      const th1 = aTan;
+      for (let k = 1; k < 56; k++) {
+        const th = th0 + (th1 - th0) * (k / 56);
+        pa2Poly.push(toW(Math.cos(th) * 160.5, Math.sin(th) * 160.5, 4.30));
+      }
+      // 4) SE circular fillet centered at (+170.0, 43.5), Rf=15m
+      const aSE0 = -Math.PI + aTan;
+      const aSE1 = -Math.PI * 0.5;
+      for (let k = 0; k <= 10; k++) {
+        const a = aSE0 + (aSE1 - aSE0) * (k / 10);
+        pa2Poly.push(toW(170.0 + Math.cos(a) * 15.0, 43.5 + Math.sin(a) * 15.0, 4.30));
+      }
+      // 5) SE straight wing
+      for (let lx = 186; lx <= 816; lx += 16) pa2Poly.push(toW(lx, 28.5, zForWing(lx)));
+
+      vehTracks.push({ poly: pa2Poly, count: 64, spd: 11.2, hw: 7.0, isHighway: true });
+      continue;
+    }
 
     // Ground Kiss-and-Ride loop tucked inside [-98..+98] at frontW - 9.0
     const loopZ = ph * (frontW - 9.0);
@@ -815,7 +889,7 @@ export function createLivelyWorld({
         const a = v.poly[lo], b = v.poly[hi];
         let dx = b[0] - a[0], dy = b[1] - a[1];
         const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
-        const laneOff = v.dir > 0 ? v.laneLat : -v.laneLat;
+        const laneOff = v.dir > 0 ? -v.laneLat : v.laneLat; // Right-hand Vietnamese traffic
         const wx = a[0] + (b[0] - a[0]) * f + (-dy) * laneOff;
         const wy = a[1] + (b[1] - a[1]) * f + dx * laneOff;
         const wz = a[2] + (b[2] - a[2]) * f;
@@ -902,7 +976,7 @@ export function createLivelyWorld({
         const a = v.poly[lo], b = v.poly[hi];
         let dx = b[0] - a[0], dy = b[1] - a[1];
         const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
-        const laneOff = v.dir > 0 ? v.laneLat : -v.laneLat;
+        const laneOff = v.dir > 0 ? -v.laneLat : v.laneLat; // Right-hand Vietnamese traffic
         const wx = a[0] + (b[0] - a[0]) * f + (-dy) * laneOff;
         const wy = a[1] + (b[1] - a[1]) * f + dx * laneOff;
         const wz = a[2] + (b[2] - a[2]) * f;

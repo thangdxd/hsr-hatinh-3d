@@ -1117,12 +1117,20 @@ function buildConnectingRoads() {
   for (const rd of CFG.roads) {
     if (!rd.points || rd.points.length < 2) continue;
     const dense = [];
+    let cumD = 0;
     for (let k = 0; k < rd.points.length - 1; k++) {
       const [ax, ay] = rd.points[k], [bx, by] = rd.points[k + 1];
       const steps = Math.max(4, Math.ceil(Math.hypot(bx - ax, by - ay) / 5.5));
       for (let m = (k === 0 ? 0 : 1); m <= steps; m++) {
         const t = m / steps, wx = ax + (bx - ax) * t, wy = ay + (by - ay) * t;
-        dense.push({ wx, wy, z: getTerrainZ(wx, wy) + 1.1 });
+        if (dense.length) cumD += Math.hypot(wx - dense[dense.length - 1].wx, wy - dense[dense.length - 1].wy);
+        let z = getTerrainZ(wx, wy) + 1.1;
+        if (typeof rd._zStart === 'number') {
+          const u = Math.min(1, cumD / (rd._zBlendLen || 110));
+          const sm = u * u * (3 - 2 * u);
+          z = rd._zStart + (z - rd._zStart) * sm;
+        }
+        dense.push({ wx, wy, z });
       }
     }
     const hw = (rd.width || 14) * 0.5;
@@ -1260,6 +1268,44 @@ applyTerrainLayerState();
 
 setLoadProgress(55, 'Đang dựng Nhà ga Quốc tế, cửa chắn PSD, tháp kính TOD & lòng hầm LED…');
 buildAllStructures();
+
+// Align Ga Hà Tĩnh connecting roads seamlessly onto PA2's built-in 15m boulevard wings
+// (lx = +-357.24m, lz = +28.50m, Y = 4.24m) so no road cuts through the semicircular plaza!
+{
+  const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
+  const corHT = stHT && CORS[stHT.corridor];
+  if (stHT && corHT) {
+    const pHT = corHT.at(stHT.s);
+    const toVN = (lx, lz) => [pHT.x + pHT.tx * lx - pHT.nx * lz, pHT.y + pHT.ty * lx - pHT.ny * lz];
+    const oldIdx = CFG.roads.findIndex((r) => r.id === 'road_1798027813093');
+    if (oldIdx >= 0) CFG.roads.splice(oldIdx, 1);
+    CFG.roads.push(
+      {
+        id: 'pa2_wing_nw',
+        corridor: 'ha_tinh_ga',
+        station_id: 'ga_ha_tinh',
+        name: 'Đường kết nối Tây Bắc Ga Hà Tĩnh PA2',
+        width: 15,
+        _zStart: 4.24,
+        _zBlendLen: 110,
+        _skipAutoTraffic: true,
+        points: [toVN(-357.24, 28.5), toVN(-530, 28.5), toVN(-702.22, 28.5)],
+      },
+      {
+        id: 'pa2_wing_se',
+        corridor: 'ha_tinh_ga',
+        station_id: 'ga_ha_tinh',
+        name: 'Đường kết nối Đông Nam Ga Hà Tĩnh PA2',
+        width: 15,
+        _zStart: 4.24,
+        _zBlendLen: 110,
+        _skipAutoTraffic: true,
+        points: [toVN(357.24, 28.5), toVN(580, 28.5), toVN(820, 28.5)],
+      }
+    );
+  }
+}
+
 buildConnectingRoads();
 buildModernTodDistrict({ CFG, getTerrainZ, V, targetGroup: stnTodG, nightGlowList: NIGHT_GLOW_MATS, texLib });
 buildPowerInfrastructure();
@@ -1344,6 +1390,7 @@ loadExistingOsmConditions({
     if (lz >= -20 && Math.hypot(lx, lz - 5) < 176) return true;
     if (lz < -20 && Math.hypot(lx, lz + 5) < 116) return true;
     if (Math.abs(lx) < 365 && Math.abs(lz) < 30) return true;
+    if (lx >= -718 && lx <= 835 && lz >= 14 && lz <= 44) return true;
     return false;
   },
 }).catch((err) => {
