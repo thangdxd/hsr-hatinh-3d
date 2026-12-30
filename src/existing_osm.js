@@ -108,6 +108,7 @@ export async function loadExistingOsmConditions({
     }));
     mW.castShadow = true;
     mW.receiveShadow = true;
+    mW.frustumCulled = false;
     grp.add(mW);
   }
   if (rPos.length) {
@@ -120,6 +121,7 @@ export async function loadExistingOsmConditions({
     }));
     mR.castShadow = true;
     mR.receiveShadow = true;
+    mR.frustumCulled = false;
     grp.add(mR);
   }
 
@@ -247,6 +249,7 @@ export async function loadExistingOsmConditions({
   }
 
   targetGroup.add(grp);
+  console.info('[OSM] Loaded existing conditions:', data.buildings.length, 'buildings,', (data.roads || []).length, 'roads,', (data.lakes || []).length, 'lakes');
   if (onReady) onReady(grp, data);
   return grp;
 }

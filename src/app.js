@@ -23,10 +23,10 @@ import {
   WEATHER_PRESETS,
 } from './landscape.js';
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
-import { loadGaHaTinhSkp } from './skp_loader.js';
+import { loadGaHaTinhSkp } from './skp_loader.js?v=20';
 import { buildTodInfluenceZones } from './tod_zones.js';
-import { loadExistingOsmConditions } from './existing_osm.js';
-import { createLivelyWorld } from './life.js';
+import { loadExistingOsmConditions } from './existing_osm.js?v=20';
+import { createLivelyWorld } from './life.js?v=20';
 
 const texLib = createPBRTextureLibrary();
 
