@@ -17,13 +17,33 @@ export async function loadGaHaTinhSkp(targetGroup, {
   tx = 1,
   ty = 0,
   anisotropy = 8,
+  onProgress,
   onReady,
 }) {
   const resUrl = (typeof window !== 'undefined' && window.__GA_HT_BIN_URL) ? window.__GA_HT_BIN_URL : url;
   const resp = await fetch(resUrl);
   if (!resp.ok) throw new Error('Failed to load Ga Ha Tinh SKP pack: ' + resp.status);
 
-  const gzBytes = new Uint8Array(await resp.arrayBuffer());
+  let gzBytes;
+  if (resp.body && typeof resp.body.getReader === 'function' && onProgress) {
+    const total = Number(resp.headers.get('content-length')) || 0;
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.byteLength;
+      onProgress(received, total);
+    }
+    gzBytes = new Uint8Array(received);
+    let off = 0;
+    for (const c of chunks) { gzBytes.set(c, off); off += c.byteLength; }
+  } else {
+    gzBytes = new Uint8Array(await resp.arrayBuffer());
+    onProgress?.(gzBytes.byteLength, gzBytes.byteLength);
+  }
   if (typeof window !== 'undefined' && window.__PACK_KEY && window.__GA_HT_BIN_URL) {
     const key = window.__PACK_KEY;
     for (let i = 0; i < gzBytes.length; i++) gzBytes[i] ^= key[i % key.length];

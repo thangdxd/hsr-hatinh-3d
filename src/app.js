@@ -24,9 +24,9 @@ import {
   WEATHER_PRESETS,
 } from './landscape.js?v=27';
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
-import { loadGaHaTinhSkp } from './skp_loader.js?v=23';
+import { loadGaHaTinhSkp } from './skp_loader.js?v=28';
 import { buildTodInfluenceZones } from './tod_zones.js?v=27';
-import { loadExistingOsmConditions } from './existing_osm.js?v=26';
+import { loadExistingOsmConditions } from './existing_osm.js?v=28';
 import { createLivelyWorld } from './life.js?v=20';
 import { createCinematicFxSystem } from './cinematic_fx.js?v=24';
 
@@ -58,10 +58,15 @@ const parseSta = (str) => {
 const V = (wx, wy, wz) => new THREE.Vector3(wx, wz, -wy);
 const W = (v3) => [v3.x, -v3.z, v3.y];
 
+let _maxLoadPct = 0;
 function setLoadProgress(pct, msg) {
-  const b = $('#ldBar'), t = $('#ldStat');
-  if (b) b.style.width = `${pct}%`;
+  const cl = Math.max(0, Math.min(100, Math.round(pct)));
+  if (cl > _maxLoadPct) _maxLoadPct = cl;
+  const b = $('#ldBar'), t = $('#ldStat'), pEl = $('#ldPct'), btn = $('#btnEnter3D');
+  if (b) b.style.width = `${_maxLoadPct}%`;
+  if (pEl) pEl.textContent = `${_maxLoadPct}%`;
   if (t && msg) t.textContent = msg;
+  if (btn && btn.disabled && _maxLoadPct < 100) btn.textContent = `Đang tải ${_maxLoadPct}%…`;
 }
 
 // ============================================================================
@@ -240,9 +245,63 @@ const URDSharpenGradeShader = {
   `,
 };
 
+const QUALITY_PRESETS = {
+  ultra_low: { label: 'Siêu nhẹ',  dprCap: 1.0,  shadow: false, shSize: 512,         composer: false },
+  low:       { label: 'Nhẹ',       dprCap: 1.25, shadow: true,  shSize: 1024,        composer: false },
+  medium:    { label: 'Vừa',       dprCap: 1.5,  shadow: true,  shSize: 2048,        composer: false },
+  high:      { label: 'Cao',       dprCap: 2.0,  shadow: true,  shSize: MAX_SH_SIZE, composer: true  },
+  cinema:    { label: 'Điện ảnh',  dprCap: 2.0,  shadow: true,  shSize: MAX_SH_SIZE, composer: true  },
+};
+
+function detectRecommendedQuality() {
+  const mem = Number(navigator.deviceMemory) || 0;
+  const cores = Number(navigator.hardwareConcurrency) || 4;
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  let gpuName = '';
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (ext) gpuName = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
+  } catch (_) {}
+  const lowG = gpuName.toLowerCase();
+  const isDiscrete = /(nvidia|rtx|gtx|radeon rx|radeon pro|apple m[1-9]|arc a\d)/i.test(lowG);
+  const isSoftware = /(swiftshader|llvmpipe|software|basic render)/i.test(lowG);
+  let rec = 'medium';
+  if (isSoftware) rec = 'ultra_low';
+  else if (isMobile) rec = mem >= 6 ? 'medium' : 'low';
+  else if (isDiscrete && (!mem || mem >= 8)) rec = 'high';
+  else if (mem > 0 && mem <= 4) rec = 'low';
+  else if (cores >= 8) rec = 'medium';
+  else rec = 'low';
+  const shortGpu = gpuName.replace(/^ANGLE\s*\([^,]*,\s*/i, '').replace(/Direct3D11.*$/i, '').replace(/\(0x[0-9a-f]+\)/ig, '').trim().slice(0, 48);
+  return { rec, hint: shortGpu ? `Gợi ý tự động: ${QUALITY_PRESETS[rec].label} (${shortGpu}${mem ? ` · ${mem} GB RAM` : ''})` : `Gợi ý tự động: ${QUALITY_PRESETS[rec].label}` };
+}
+
+function applyQualityPreset(qKey, showToast = false) {
+  const preset = QUALITY_PRESETS[qKey] || QUALITY_PRESETS.high;
+  STATE.quality = QUALITY_PRESETS[qKey] ? qKey : 'high';
+  DPR = Math.min(window.devicePixelRatio || 1, preset.dprCap);
+  renderer.setPixelRatio(DPR);
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.shadowMap.enabled = preset.shadow;
+  if (sunLight.shadow.mapSize.x !== preset.shSize) {
+    sunLight.shadow.mapSize.set(preset.shSize, preset.shSize);
+    if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+  }
+  document.querySelectorAll('#ldQualGrid .ld-qcard').forEach((c) => {
+    const active = c.dataset.q === STATE.quality;
+    c.classList.toggle('active', active);
+    c.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('#qualChips .chip').forEach((c) => c.classList.toggle('active', c.dataset.q === STATE.quality));
+  rebuildPostProcessing();
+  if (showToast) toast(`Chất lượng đồ họa: ${preset.label}`);
+}
+
 function rebuildPostProcessing() {
   if (composer) { composer.dispose(); composer = null; sharpenPass = null; n8aoPass = null; }
-  if (STATE.quality === 'fast') return;
+  const preset = QUALITY_PRESETS[STATE.quality] || QUALITY_PRESETS.high;
+  if (!preset.composer) return;
   try {
     const rt = new THREE.WebGLRenderTarget(
       Math.max(2, Math.floor(innerWidth * DPR)),
@@ -1298,11 +1357,11 @@ function buildPowerInfrastructure() {
 // ============================================================================
 // 5. BUILD ENTIRE WORLD, STATIONS, TOD & LIVELY ANIMATION ENGINE
 // ============================================================================
-setLoadProgress(30, 'Đang dựng địa hình Hà Tĩnh – Hoành Sơn & mặt biển Vũng Áng…');
+setLoadProgress(12, 'Đang dựng địa hình Hà Tĩnh – Hoành Sơn & mặt biển Vũng Áng…');
 buildAllTerrain();
 applyTerrainLayerState();
 
-setLoadProgress(55, 'Đang dựng Nhà ga Quốc tế, cửa chắn PSD, tháp kính TOD & lòng hầm LED…');
+setLoadProgress(22, 'Đang dựng cầu cạn, lòng hầm LED & hạ tầng tuyến…');
 buildAllStructures();
 
 // Align Ga Hà Tĩnh connecting roads seamlessly onto PA2's built-in 15m boulevard wings
@@ -1348,9 +1407,23 @@ buildPowerInfrastructure();
 
 // Load Ga Ha Tinh PA2 ("Những trang sách đang mở") & Depot / Bãi đỗ tàu (SKP -> instanced WebP packs)
 // Note: tod_hatinh_skp.bin removed per user request ("xóa mấy cái nhà TOD mới lod")
+// Hide the old procedural Ga Hà Tĩnh shell IMMEDIATELY so it NEVER flashes before PA2 finishes loading!
+let _loadReadyPromise = Promise.resolve();
 {
   const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
   const corHT = stHT && CORS[stHT.corridor];
+  if (stHT) {
+    if (stHT._grp) stHT._grp.visible = false;
+    else if (stHT._procShellGrp) stHT._procShellGrp.visible = false;
+  }
+  const progState = { pa2: 0, depot: 0, osm: 0 };
+  const updateDlProgress = (statusText) => {
+    const frac = progState.pa2 * 0.58 + progState.depot * 0.20 + progState.osm * 0.22;
+    setLoadProgress(32 + frac * 62, statusText);
+  };
+  const fmtMB = (b) => (b / 1048576).toFixed(1).replace('.', ',');
+  const pending = [];
+
   if (stHT && corHT) {
     const pHT = corHT.at(stHT.s);
     const aniso = renderer.capabilities.getMaxAnisotropy();
@@ -1363,85 +1436,117 @@ buildPowerInfrastructure();
       }
     }
 
-    loadGaHaTinhSkp(stnTodG, {
-      url: './data/ga_hatinh_pa2.bin',
-      name: 'GaHaTinh_PA2_SKP',
-      anchorPos: V(pHT.x, pHT.y, 0),
-      alongShift: 0,
-      latShift: 0,
-      elevOffset: 0,
-      rotY: angHT,
-      tx: pHT.tx,
-      ty: pHT.ty,
-      anisotropy: aniso,
-      onReady: (pa2Root) => {
-        // PA2 includes its own grand semicircular civic plaza & viaduct canopy -> hide procedural station & plaza
-        if (stHT._grp) stHT._grp.visible = false;
-        else if (stHT._procShellGrp) stHT._procShellGrp.visible = false;
+    pending.push(
+      loadGaHaTinhSkp(stnTodG, {
+        url: './data/ga_hatinh_pa2.bin',
+        name: 'GaHaTinh_PA2_SKP',
+        anchorPos: V(pHT.x, pHT.y, 0),
+        alongShift: 0,
+        latShift: 0,
+        elevOffset: 0,
+        rotY: angHT,
+        tx: pHT.tx,
+        ty: pHT.ty,
+        anisotropy: aniso,
+        onProgress: (loaded, total) => {
+          const est = total || 4370000;
+          progState.pa2 = Math.min(1, loaded / est);
+          updateDlProgress(`Đang tải Ga Hà Tĩnh PA2 (${fmtMB(loaded)} / ${fmtMB(est)} MB)…`);
+        },
+        onReady: (pa2Root) => {
+          progState.pa2 = 1;
+          updateDlProgress('Đang dựng kiến trúc & vật liệu Ga Hà Tĩnh PA2…');
+          if (stHT._grp) stHT._grp.visible = false;
+          else if (stHT._procShellGrp) stHT._procShellGrp.visible = false;
 
-        // Grounded foundation skirt beneath PA2 raised podium (eg ~2.5m -> podium ~4.35m)
-        const skirtMat = new THREE.MeshStandardMaterial({ color: 0xbcb6aa, roughness: 0.86, metalness: 0.04 });
-        const frontSkirt = new THREE.Mesh(new THREE.CylinderGeometry(144.8, 147.2, 3.0, 48, 1, false, -Math.PI * 0.5, Math.PI), skirtMat);
-        frontSkirt.position.set(0, 2.85, 0.5);
-        frontSkirt.receiveShadow = true;
-        pa2Root.add(frontSkirt);
-        const rearSkirt = new THREE.Mesh(new THREE.CylinderGeometry(96.0, 98.2, 3.0, 40, 1, false, Math.PI * 0.5, Math.PI), skirtMat);
-        rearSkirt.position.set(0, 2.85, -1.5);
-        rearSkirt.receiveShadow = true;
-        pa2Root.add(rearSkirt);
+          // Grounded foundation skirt beneath PA2 raised podium (eg ~2.5m -> podium ~4.35m)
+          const skirtMat = new THREE.MeshStandardMaterial({ color: 0xbcb6aa, roughness: 0.86, metalness: 0.04 });
+          const frontSkirt = new THREE.Mesh(new THREE.CylinderGeometry(144.8, 147.2, 3.0, 48, 1, false, -Math.PI * 0.5, Math.PI), skirtMat);
+          frontSkirt.position.set(0, 2.85, 0.5);
+          frontSkirt.receiveShadow = true;
+          pa2Root.add(frontSkirt);
+          const rearSkirt = new THREE.Mesh(new THREE.CylinderGeometry(96.0, 98.2, 3.0, 40, 1, false, Math.PI * 0.5, Math.PI), skirtMat);
+          rearSkirt.position.set(0, 2.85, -1.5);
+          rearSkirt.receiveShadow = true;
+          pa2Root.add(rearSkirt);
+        },
+      }).catch((err) => {
+        console.warn('Ga Ha Tinh PA2 SKP pack load failed, revealing procedural fallback:', err);
+        progState.pa2 = 1;
+        if (stHT._grp) stHT._grp.visible = true;
+        else if (stHT._procShellGrp) stHT._procShellGrp.visible = true;
+      })
+    );
+
+    pending.push(
+      loadGaHaTinhSkp(stnTodG, {
+        url: './data/depot_hatinh_skp.bin',
+        name: 'DepotHaTinh_SKP',
+        anchorPos: V(pHT.x, pHT.y, 0),
+        alongShift: 30.18,
+        latShift: 4.35,
+        tx: pHT.tx,
+        ty: pHT.ty,
+        anisotropy: aniso,
+        onProgress: (loaded, total) => {
+          const est = total || 1400000;
+          progState.depot = Math.min(1, loaded / est);
+          updateDlProgress(`Đang tải bãi đỗ tàu Depot Hà Tĩnh (${Math.round(progState.depot * 100)}%)…`);
+        },
+        onReady: () => { progState.depot = 1; updateDlProgress('Đã tải xong Depot & bãi đỗ tàu…'); },
+      }).catch((err) => {
+        progState.depot = 1;
+        console.warn('Depot Ha Tinh SKP pack load failed:', err);
+      })
+    );
+  }
+
+  pending.push(
+    loadExistingOsmConditions({
+      url: './data/existing_osm.bin',
+      propsUrl: './data/viet_flora_props.bin',
+      targetGroup: villageG,
+      getTerrainZ,
+      V,
+      texLib,
+      sharedUniforms,
+      excludeBuilding: (wx, wy) => {
+        const stHT2 = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
+        const corHT2 = stHT2 && CORS[stHT2.corridor];
+        if (!stHT2 || !corHT2) return false;
+        const pHT2 = corHT2.at(stHT2.s);
+        const dx = wx - pHT2.x, dy = wy - pHT2.y;
+        const lx = dx * pHT2.tx + dy * pHT2.ty;
+        const lz = -(dx * pHT2.nx + dy * pHT2.ny);
+        if (lz >= -20 && Math.hypot(lx, lz - 5) < 176) return true;
+        if (lz < -20 && Math.hypot(lx, lz + 5) < 116) return true;
+        if (Math.abs(lx) < 365 && Math.abs(lz) < 30) return true;
+        if (lx >= -718 && lx <= 835 && lz >= 14 && lz <= 44) return true;
+        return false;
+      },
+      onProgress: (_tag, loaded, total) => {
+        const est = total || 520000;
+        progState.osm = Math.min(1, loaded / est);
+        updateDlProgress(`Đang tải 15.820 nhà dân & cây 3D hiện trạng (${Math.round(progState.osm * 100)}%)…`);
+      },
+      onReady: (_grp, _data, api) => {
+        progState.osm = 1;
+        existingOsmApi = api;
+        updateDlProgress('Đã nạp xong hiện trạng 418 chunk Multi-LOD…');
       },
     }).catch((err) => {
-      console.warn('Ga Ha Tinh PA2 SKP pack load failed, keeping procedural shell:', err);
-    });
-    loadGaHaTinhSkp(stnTodG, {
-      url: './data/depot_hatinh_skp.bin',
-      name: 'DepotHaTinh_SKP',
-      anchorPos: V(pHT.x, pHT.y, 0),
-      alongShift: 30.18,
-      latShift: 4.35,
-      tx: pHT.tx,
-      ty: pHT.ty,
-      anisotropy: aniso,
-    }).catch((err) => {
-      console.warn('Depot Ha Tinh SKP pack load failed:', err);
-    });
-  }
-}
+      progState.osm = 1;
+      console.warn('Existing OSM conditions pack load failed:', err);
+    })
+  );
 
-loadExistingOsmConditions({
-  url: './data/existing_osm.bin',
-  propsUrl: './data/viet_flora_props.bin',
-  targetGroup: villageG,
-  getTerrainZ,
-  V,
-  texLib,
-  sharedUniforms,
-  excludeBuilding: (wx, wy) => {
-    // Keep PA2 semicircular civic plaza & rear drop-off apron clear of OpenBuildings
-    const stHT = CFG.stations.find((s) => s.id === 'ga_ha_tinh');
-    const corHT = stHT && CORS[stHT.corridor];
-    if (!stHT || !corHT) return false;
-    const pHT = corHT.at(stHT.s);
-    const dx = wx - pHT.x, dy = wy - pHT.y;
-    const lx = dx * pHT.tx + dy * pHT.ty;
-    const lz = -(dx * pHT.nx + dy * pHT.ny); // +Z = main semicircular plaza (phia=+1)
-    if (lz >= -20 && Math.hypot(lx, lz - 5) < 176) return true;
-    if (lz < -20 && Math.hypot(lx, lz + 5) < 116) return true;
-    if (Math.abs(lx) < 365 && Math.abs(lz) < 30) return true;
-    if (lx >= -718 && lx <= 835 && lz >= 14 && lz <= 44) return true;
-    return false;
-  },
-  onReady: (_grp, _data, api) => {
-    existingOsmApi = api;
-  },
-}).catch((err) => {
-  console.warn('Existing OSM conditions pack load failed:', err);
-});
+  _loadReadyPromise = Promise.allSettled(pending);
+}
 
 todZonesApi = buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup: todZonesG });
 todZonesG.visible = STATE.layers.todZones;
 
-setLoadProgress(78, 'Đang khởi tạo 8 đoàn tàu chạy liên tục, 720 người đi bộ & rừng cây…');
+setLoadProgress(28, 'Đang khởi tạo 8 đoàn tàu chạy liên tục, 720 người đi bộ & rừng cây…');
 const { groupTrees, groupVillages, houseWallMat, updateForestLod } = buildForestAndVillages({
   MASTER_LINE, CORS, reg: REG_TERRAIN, CFG, NR_STATE, FR_PTS, V, texLib, sharedUniforms,
 });
@@ -2420,12 +2525,10 @@ function initUI() {
   }
   document.querySelectorAll('#compareChips .chip').forEach((b) => (b.onclick = () => setCompareMode(b.dataset.cmp)));
   document.querySelectorAll('#qualChips .chip').forEach((b) => {
-    b.onclick = () => {
-      STATE.quality = b.dataset.q;
-      document.querySelectorAll('#qualChips .chip').forEach((x) => x.classList.toggle('active', x === b));
-      rebuildPostProcessing();
-      toast(`Đồ họa: ${b.textContent}`);
-    };
+    b.onclick = () => applyQualityPreset(b.dataset.q, true);
+  });
+  document.querySelectorAll('#ldQualGrid .ld-qcard').forEach((c) => {
+    c.onclick = () => applyQualityPreset(c.dataset.q, false);
   });
 
   const searchEntries = [
@@ -2545,15 +2648,44 @@ function initUI() {
 
 initUI();
 
+// Auto-detect recommended machine configuration like duancuulong.com
+{
+  const { rec, hint } = detectRecommendedQuality();
+  const hintEl = $('#ldGpuHint');
+  if (hintEl) hintEl.textContent = hint;
+  document.querySelectorAll('#ldQualGrid .ld-qcard').forEach((c) => {
+    c.classList.toggle('rec', c.dataset.q === rec);
+  });
+  applyQualityPreset(rec, false);
+}
+
 // Open right on Ga Hà Tĩnh PA2 ("Những trang sách đang mở") & semicircular plaza!
 flyToTarget(pHT.x, pHT.y, pHT.z, 430, -128, 24, true);
 updateStaUI(332231.7);
 document.querySelector('.vp-card[data-id="st_ht"]')?.classList.add('active');
 
-setLoadProgress(100, 'Hoàn tất!');
-requestAnimationFrame(() => {
+let _entered3D = false;
+const enter3D = () => {
+  if (_entered3D) return;
+  _entered3D = true;
+  applyQualityPreset(STATE.quality, false);
   $('#loading')?.classList.add('done');
   satStreamer?.pump(controls.target);
+};
+$('#btnEnter3D')?.addEventListener('click', enter3D);
+window.addEventListener('keydown', (e) => {
+  if (!_entered3D && e.key === 'Enter' && !$('#btnEnter3D')?.disabled) enter3D();
+});
+
+_loadReadyPromise.finally(() => {
+  setLoadProgress(100, 'Sẵn sàng! Chọn cấu hình máy bên trên rồi bấm vào xem.');
+  const btn = $('#btnEnter3D');
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = 'Vào mô hình 3D →';
+  }
+  satStreamer?.pump(controls.target);
+  window.__APP_READY = true;
 });
 
 let lastSatPump = 0;
@@ -2566,7 +2698,8 @@ controls.addEventListener('change', () => {
 });
 
 window.addEventListener('resize', () => {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const preset = QUALITY_PRESETS[STATE.quality] || QUALITY_PRESETS.high;
+  DPR = Math.min(window.devicePixelRatio || 1, preset.dprCap);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(DPR);
@@ -2629,7 +2762,7 @@ renderer.setAnimationLoop(() => {
   sunLight.target.updateMatrixWorld();
   sunLight.position.set(stx, sty, stz).addScaledVector(envSys.getSunDir(), 1100);
 
-  if (composer && STATE.quality !== 'fast') {
+  if (composer && _entered3D && (QUALITY_PRESETS[STATE.quality]?.composer)) {
     composer.render(dt);
   } else {
     renderer.render(scene, camera);
@@ -2638,7 +2771,6 @@ renderer.setAnimationLoop(() => {
 });
 
 window.__HSR_APP = {
-  STATE, CFG, MASTER_LINE, VIEWPOINT_CATEGORIES, livelyWorld,
+  STATE, CFG, MASTER_LINE, VIEWPOINT_CATEGORIES, livelyWorld, applyQualityPreset, enter3D,
   activateViewpoint, startJourney, toggleWalkMode, setTimePreset, setWeatherPreset, setCompareMode,
 };
-window.__APP_READY = true;

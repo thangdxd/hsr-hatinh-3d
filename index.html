@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dự án ĐSTĐC Hà Tĩnh – Bản đồ 3D Hành lang Ga Hà Tĩnh · Vũng Áng · Đèo Ngang</title>
-  <link rel="stylesheet" href="./src/style.css?v=17">
+  <link rel="stylesheet" href="./src/style.css?v=28">
   <script type="importmap">
   {
     "imports": {
@@ -19,13 +19,45 @@
   <canvas id="cv"></canvas>
   <canvas id="ov"></canvas>
 
-  <!-- Splash Loader -->
+  <!-- Splash Loader + Cuu Long-style Machine Quality Picker & Live % Progress -->
   <div id="loading">
     <div class="card paper">
+      <div class="ld-eyebrow">Hà Tĩnh · Vũng Áng · Đèo Ngang (Km328 – Km410)</div>
       <h2>Dự án ĐSTĐC Hà Tĩnh</h2>
-      <p>Bản đồ 3D Hành lang Ga Hà Tĩnh – Vũng Áng – Đèo Ngang (Km328 – Km410)</p>
-      <div class="prog"><i id="ldBar"></i></div>
-      <div class="stat" id="ldStat">Đang khởi tạo địa hình Hoành Sơn & tuyến đường sắt 350 km/h…</div>
+      <p>Bản đồ 3D Hành lang Đường sắt Tốc độ cao 350 km/h · Ấn bản 2026</p>
+
+      <div class="ld-sec-title">Chất lượng hình ảnh</div>
+      <div class="ld-qual-grid" id="ldQualGrid" role="radiogroup" aria-label="Chất lượng hình ảnh">
+        <button type="button" class="ld-qcard" data-q="ultra_low" role="radio" aria-checked="false">
+          <span class="q-name">Siêu nhẹ</span>
+          <span class="q-desc">Máy yếu, ít bộ nhớ</span>
+        </button>
+        <button type="button" class="ld-qcard" data-q="low" role="radio" aria-checked="false">
+          <span class="q-name">Nhẹ</span>
+          <span class="q-desc">Laptop đời cũ</span>
+        </button>
+        <button type="button" class="ld-qcard" data-q="medium" role="radio" aria-checked="false">
+          <span class="q-name">Vừa</span>
+          <span class="q-desc">Laptop phổ thông</span>
+        </button>
+        <button type="button" class="ld-qcard active" data-q="high" role="radio" aria-checked="true">
+          <span class="q-name">Cao</span>
+          <span class="q-desc">Máy có card đồ họa</span>
+        </button>
+        <button type="button" class="ld-qcard" data-q="cinema" role="radio" aria-checked="false">
+          <span class="q-name">Điện ảnh</span>
+          <span class="q-desc">Card mạnh, xem gần</span>
+        </button>
+      </div>
+      <div class="ld-gpu-hint" id="ldGpuHint"></div>
+
+      <div class="ld-prog-row">
+        <div class="prog"><i id="ldBar"></i></div>
+        <span class="ld-pct" id="ldPct">0%</span>
+      </div>
+      <div class="stat" id="ldStat">Đang khởi tạo địa hình Hoành Sơn &amp; tuyến đường sắt 350 km/h…</div>
+
+      <button type="button" class="ld-enter" id="btnEnter3D" disabled>Đang tải 0%…</button>
       <div class="brocade-bar" style="margin-top:14px"></div>
     </div>
   </div>
@@ -109,8 +141,10 @@
     </div>
     <div class="sec-lbl">Chất lượng kết xuất (Three.js + N8AO)</div>
     <div class="chip-row" id="qualChips">
-      <button class="chip" data-q="fast">Nhẹ</button>
-      <button class="chip active" data-q="high">Đẹp (Nhanh 60fps)</button>
+      <button class="chip" data-q="ultra_low">Siêu nhẹ</button>
+      <button class="chip" data-q="low">Nhẹ</button>
+      <button class="chip" data-q="medium">Vừa</button>
+      <button class="chip active" data-q="high">Cao</button>
       <button class="chip" data-q="cinema">Điện ảnh (N8AO)</button>
     </div>
   </div>
@@ -216,6 +250,6 @@
   <script src="./data/hsr_data.js"></script>
   <script src="./data/regional_terrain.js"></script>
   <script src="./data/landmarks.js"></script>
-  <script type="module" src="./src/app.js?v=27"></script>
+  <script type="module" src="./src/app.js?v=28"></script>
 </body>
 </html>

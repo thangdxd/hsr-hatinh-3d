@@ -369,14 +369,37 @@ export async function loadExistingOsmConditions({
   texLib,
   sharedUniforms,
   excludeBuilding,
+  onProgress,
   onReady,
 }) {
+  const readBytes = async (resp, tag) => {
+    if (resp.body && typeof resp.body.getReader === 'function' && onProgress) {
+      const total = Number(resp.headers.get('content-length')) || 0;
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+        onProgress(tag, received, total);
+      }
+      const out = new Uint8Array(received);
+      let off = 0;
+      for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+      return out;
+    }
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    onProgress?.(tag, buf.byteLength, buf.byteLength);
+    return buf;
+  };
   const [osmRes, floraGeos] = await Promise.all([
     fetch(url),
     loadFloraPropsPack(propsUrl),
   ]);
   if (!osmRes.ok) throw new Error('Failed to load existing OSM conditions: ' + osmRes.status);
-  const gzBytes = new Uint8Array(await osmRes.arrayBuffer());
+  const gzBytes = await readBytes(osmRes, 'osm');
   const text = await new Response(
     new Blob([gzBytes]).stream().pipeThrough(new DecompressionStream('gzip'))
   ).text();

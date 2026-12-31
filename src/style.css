@@ -412,29 +412,121 @@ body.pf-open .attr-pill { bottom: 220px; }
 .sat-badge.show { opacity: 0.94; }
 body.pf-open .sat-badge { bottom: 246px; }
 
-/* Loading Splash Screen */
+/* Loading Splash Screen + 5-Tier Machine Config Picker (duancuulong.com style) */
 #loading {
   position: absolute; inset: 0;
-  background: radial-gradient(circle at 50% 42%, #fbf6ea 0%, #e7dcc6 100%);
+  background: radial-gradient(circle at 50% 42%, #fbf6ea 0%, #e5d8be 100%);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   z-index: 100;
+  padding: 16px;
   transition: opacity 0.45s ease;
 }
 #loading.done { opacity: 0; pointer-events: none; }
 #loading .card {
-  padding: 28px 38px; border-radius: 6px; text-align: center; max-width: 520px;
+  padding: 26px 32px 22px; border-radius: 8px; text-align: center;
+  width: min(690px, 95vw); max-width: 690px;
 }
-#loading h2 { margin: 0; font: 600 26px var(--serif); color: var(--ink); }
+.ld-eyebrow {
+  font: 600 11.5px var(--sans);
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: var(--crimson);
+  margin-bottom: 4px;
+}
+#loading h2 { margin: 0; font: 700 30px/1.15 var(--serif); color: var(--ink); }
 #loading p { margin: 6px 0 16px; font: italic 14px var(--serif); color: var(--ink-soft); }
+.ld-sec-title {
+  font: 600 12.5px var(--sans);
+  color: var(--ink);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+.ld-qual-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ld-qcard {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px;
+  padding: 10px 6px 9px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border-soft);
+  background: var(--paper-hi);
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.ld-qcard:hover { background: var(--paper-hover); transform: translateY(-1px); }
+.ld-qcard.active {
+  background: #fffdf7;
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 2px rgba(143, 45, 34, 0.18), 0 4px 12px rgba(28, 22, 15, 0.12);
+}
+.ld-qcard.rec::after {
+  content: "Hợp máy";
+  position: absolute; top: -8px; right: 5px;
+  background: var(--teal-card); color: #fff;
+  font: 700 9.5px/1 var(--sans);
+  padding: 3px 5px; border-radius: 8px;
+  letter-spacing: 0.2px;
+}
+.ld-qcard .q-name { font: 700 13.5px/1.2 var(--serif); color: var(--ink); }
+.ld-qcard.active .q-name { color: var(--crimson); }
+.ld-qcard .q-desc { font: 11px/1.25 var(--sans); color: var(--ink-muted); }
+.ld-gpu-hint {
+  min-height: 15px;
+  font: italic 11.5px var(--serif);
+  color: var(--ink-soft);
+  margin-bottom: 12px;
+}
+.ld-prog-row {
+  display: flex; align-items: center; gap: 10px;
+  width: min(440px, 100%); margin: 0 auto 7px;
+}
 #loading .prog {
-  width: 280px; height: 5px; background: rgba(74,63,51,0.18);
-  border-radius: 3px; overflow: hidden; margin: 0 auto 10px;
+  flex: 1 1 auto; height: 8px; background: rgba(74,63,51,0.16);
+  border-radius: 5px; overflow: hidden; margin: 0;
 }
 #loading .prog i {
-  display: block; height: 100%; width: 25%;
-  background: var(--crimson); transition: width 0.25s ease;
+  display: block; height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--crimson) 0%, #c04a37 100%);
+  border-radius: 5px;
+  transition: width 0.22s ease;
 }
-#loading .stat { font-size: 12px; color: var(--ink-muted); }
+.ld-pct {
+  min-width: 44px; text-align: right;
+  font: 700 15px/1 var(--sans);
+  color: var(--crimson);
+  font-variant-numeric: tabular-nums;
+}
+#loading .stat { font-size: 12.2px; color: var(--ink-soft); min-height: 18px; }
+.ld-enter {
+  margin-top: 14px;
+  padding: 10px 28px;
+  border-radius: 22px;
+  border: 1.5px solid var(--border-ink);
+  background: var(--crimson);
+  color: #fff;
+  font: 700 14px var(--serif);
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(143, 45, 34, 0.28);
+  transition: filter 0.15s ease, transform 0.12s ease, opacity 0.2s ease, background 0.2s ease;
+}
+.ld-enter:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.ld-enter:disabled {
+  background: #9f9282; border-color: rgba(74,63,51,0.35);
+  box-shadow: none; cursor: wait; opacity: 0.88;
+}
+@media (max-width: 600px) {
+  #loading .card { padding: 20px 16px 18px; }
+  .ld-qual-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ld-qcard:last-child { grid-column: 1 / -1; }
+}
 
 /* PA2 Storytelling Presentation Modal (Editorial parchment aesthetic) */
 .story-backdrop {
