@@ -427,8 +427,8 @@ function createHdPatchMaterial(sharedUniforms, tex, zLevel, uTargetXZ, rInner, r
     depthWrite: false,
     side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: zLevel === 18 ? -2 : -1,
-    polygonOffsetUnits: zLevel === 18 ? -4 : -2,
+    polygonOffsetFactor: zLevel === 18 ? -3 : (zLevel === 17 ? -2 : -1),
+    polygonOffsetUnits: zLevel === 18 ? -6 : (zLevel === 17 ? -4 : -2),
   });
   mat.userData.uUseSat = { value: 1.0 };
   mat.userData.uPatchAlpha = { value: 0.0 };
@@ -504,12 +504,12 @@ export function createProgressiveHdTileSystem({
   }
 
   function buildPatchMesh(z, tx0, ty0, tex) {
-    const N = z === 18 ? 22 : 24;
+    const N = z === 18 ? 22 : (z === 17 ? 24 : 18);
     const vCnt = (N + 1) * (N + 1);
     const pos = new Float32Array(vCnt * 3);
     const uv = new Float32Array(vCnt * 2);
     const skipV = new Uint8Array(vCnt);
-    const zLift = z === 18 ? 0.12 : 0.06;
+    const zLift = z === 18 ? 0.14 : (z === 17 ? 0.08 : 0.04);
     const px0 = tx0 * 256, py0 = ty0 * 256;
     const spanPx = 512;
 
@@ -556,12 +556,12 @@ export function createProgressiveHdTileSystem({
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
 
-    const rInner = z === 18 ? 720 : 2150;
-    const rOuter = z === 18 ? 1020 : 2750;
+    const rInner = z === 18 ? 720 : (z === 17 ? 2150 : 5400);
+    const rOuter = z === 18 ? 1020 : (z === 17 ? 2750 : 7200);
     const mat = createHdPatchMaterial(sharedUniforms, tex, z, uTargetXZ, rInner, rOuter);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
-    mesh.renderOrder = z === 18 ? 2 : 1;
+    mesh.renderOrder = z === 18 ? 3 : (z === 17 ? 2 : 1);
     return mesh;
   }
 
@@ -648,7 +648,7 @@ export function createProgressiveHdTileSystem({
     for (const e of patches.values()) {
       if (e.loading) continue;
       const d = Math.hypot(e.cx - tx, e.cz - tz);
-      const keepR = e.z === 18 ? 1450 : 3400;
+      const keepR = e.z === 18 ? 1450 : (e.z === 17 ? 3400 : 8800);
       if (d > keepR) removable.push({ e, d });
     }
     removable.sort((a, b) => b.d - a.d);
@@ -667,7 +667,7 @@ export function createProgressiveHdTileSystem({
 
   function scheduleAround(targetPos, camDist) {
     queue.length = 0;
-    if (!getEnabled() || camDist > 3500) return;
+    if (!getEnabled() || camDist > 12500) return;
 
     const wx = targetPos.x, wy = -targetPos.z;
     const [lonC, latC] = projLL(wx + originUtm.x0, wy + originUtm.y0);
@@ -678,7 +678,7 @@ export function createProgressiveHdTileSystem({
       const cTy = Math.floor(my(latC, z) / 256);
       const cBx = cTx & ~1;
       const cBy = cTy & ~1;
-      const approxPatchM = z === 18 ? 285 : 570;
+      const approxPatchM = z === 18 ? 285 : (z === 17 ? 570 : 2280);
       const ring = Math.min(5, Math.ceil(radiusM / approxPatchM));
 
       for (let dy = -ring; dy <= ring; dy++) {
@@ -705,6 +705,7 @@ export function createProgressiveHdTileSystem({
       }
     };
 
+    if (camDist < 12000) enqueueTier(15, Math.min(6800, Math.max(3200, camDist * 0.72)));
     if (camDist < 3450) enqueueTier(17, Math.min(2550, Math.max(1150, camDist * 0.92)));
     if (camDist < 1420) enqueueTier(18, Math.min(920, Math.max(460, camDist * 0.85)));
 
@@ -731,7 +732,7 @@ export function createProgressiveHdTileSystem({
   function update(dt, cameraPos, targetPos) {
     const enabled = getEnabled();
     const camDist = cameraPos.distanceTo(targetPos);
-    if (!enabled || camDist > 3750) {
+    if (!enabled || camDist > 13000) {
       group.visible = false;
       return;
     }
@@ -750,15 +751,16 @@ export function createProgressiveHdTileSystem({
 
     // Smooth progressive sharpening fade-in & tier visibility
     const showZ18 = camDist < 1650;
+    const showZ17 = camDist < 3650;
     for (const e of patches.values()) {
       if (!e.mesh) continue;
-      const tierVis = e.z === 18 ? showZ18 : camDist < 3650;
+      const tierVis = e.z === 18 ? showZ18 : (e.z === 17 ? showZ17 : (camDist >= 2200 && camDist < 12800));
       if (!tierVis) {
         e.mesh.visible = false;
         continue;
       }
       const d = Math.hypot(e.cx - targetPos.x, e.cz - targetPos.z);
-      const maxR = e.z === 18 ? 1050 : 2800;
+      const maxR = e.z === 18 ? 1050 : (e.z === 17 ? 2800 : 7500);
       if (d > maxR) {
         e.mesh.visible = false;
         continue;

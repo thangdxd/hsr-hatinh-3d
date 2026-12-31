@@ -213,8 +213,8 @@ function makeMaterials(sharedUniforms, texLib) {
          if (abs(vOBNorm.y) < 0.45) {
            float sideU = abs(vOBNorm.x) > abs(vOBNorm.z) ? vOBPos.z : vOBPos.x;
            float grain = obHash(floor(vec2(sideU * 2.2, vRelH * 2.2)));
-           float patch = obHash(floor(vec2(sideU * 0.35, vRelH * 0.35)));
-           diffuseColor.rgb *= (0.91 + 0.12 * grain) * (0.94 + 0.10 * patch);
+           float obPatch = obHash(floor(vec2(sideU * 0.35, vRelH * 0.35)));
+           diffuseColor.rgb *= (0.91 + 0.12 * grain) * (0.94 + 0.10 * obPatch);
 
            // Damp moss & darker weathered concrete plinth (0 .. 0.7m)
            float plinth = 1.0 - smoothstep(0.55, 0.78, vRelH);
