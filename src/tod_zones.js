@@ -189,6 +189,7 @@ export function buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup 
 
   const boundaryMats = [];
   const fillMats = [];
+  const ringMats = [];
   for (const st of CFG.stations) {
     const sp = specs[st.id];
     const cor = CORS[st.corridor];
@@ -211,7 +212,9 @@ export function buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup 
         pts.push([pC.x + Math.cos(ang) * R, pC.y + Math.sin(ang) * R]);
       }
       const w = ri === 0 ? 20 : (ri === 1 ? 24 : 28);
-      stGrp.add(buildDrapedRibbon(pts, w, 6.0, 0xfacc15, 0.94, getTerrainZ, V, true, 120, 75));
+      const ringG = buildDrapedRibbon(pts, w, 2.2, 0xfacc15, 0.94, getTerrainZ, V, true, 120, 75);
+      ringG.traverse((o) => { if (o.isMesh && o.material) ringMats.push(o.material); });
+      stGrp.add(ringG);
 
       // Floating crisp R=1Km / R=2Km / R=3Km badge
       const lAng = sp.ringLabelAngles[ri];
@@ -226,7 +229,7 @@ export function buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup 
       const closedWorld = poly.map(([a, u]) => toWorldXY(a, u));
       closedWorld.push(closedWorld[0]);
       const fillM = buildDrapedFill(poly, toWorldXY, getTerrainZ, V, 0x22c55e, 0.14);
-      const ribG = buildDrapedRibbon(closedWorld, 22, 7.5, 0x22c55e, 0.96, getTerrainZ, V, false);
+      const ribG = buildDrapedRibbon(closedWorld, 22, 2.6, 0x22c55e, 0.96, getTerrainZ, V, false);
       fillMats.push(fillM.material);
       ribG.traverse((o) => { if (o.isMesh && o.material) boundaryMats.push(o.material); });
       stGrp.add(fillM);
@@ -243,13 +246,15 @@ export function buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup 
   }
 
   return {
-    // Soften thick green TOD overlay when zoomed in close so houses stay crisp & natural colored
+    // Soften thick green TOD overlay & yellow dashed rings when zoomed in close so houses stay crisp & unobstructed
     update(camDist) {
-      const t = Math.max(0, Math.min(1, (camDist - 280) / 900));
-      const fOp = 0.03 + 0.11 * t;
-      const bOp = 0.34 + 0.62 * t;
+      const t = Math.max(0, Math.min(1, (camDist - 260) / 860));
+      const fOp = 0.02 + 0.12 * t;
+      const bOp = 0.22 + 0.74 * t;
+      const rOp = 0.10 + 0.84 * t;
       for (let i = 0; i < fillMats.length; i++) fillMats[i].opacity = fOp;
       for (let i = 0; i < boundaryMats.length; i++) boundaryMats[i].opacity = bOp;
+      for (let i = 0; i < ringMats.length; i++) ringMats[i].opacity = rOp;
     },
   };
 }

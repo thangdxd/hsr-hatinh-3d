@@ -250,7 +250,8 @@ export function buildRegionalTerrain(reg, V, sharedUniforms, originUtm) {
       const wx = wx0 + i * dx;
       const cp = cor_pct ? cor_pct[k] : 200;
       const extraSink = cp < 92 ? (92 - cp) * 0.65 : 0.0;
-      const wz = z_dm[k] * 0.1 - extraSink;
+      // Render RegionalTerrain 1.8m below z_dm (without altering z_dm used by getTerrainZ!) so HD z15/z17/z18 patches NEVER z-fight
+      const wz = z_dm[k] * 0.1 - extraSink - 1.8;
       pos[k * 3] = wx;
       pos[k * 3 + 1] = wz;
       pos[k * 3 + 2] = -wy;
@@ -509,7 +510,7 @@ export function createProgressiveHdTileSystem({
     const pos = new Float32Array(vCnt * 3);
     const uv = new Float32Array(vCnt * 2);
     const skipV = new Uint8Array(vCnt);
-    const zLift = z === 18 ? 0.14 : (z === 17 ? 0.08 : 0.04);
+    const zLift = z === 18 ? 0.16 : (z === 17 ? 0.10 : 0.05);
     const px0 = tx0 * 256, py0 = ty0 * 256;
     const spanPx = 512;
 
