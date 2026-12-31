@@ -15,17 +15,18 @@ import {
   createBiomeTerrainMaterial,
   buildRegionalTerrain,
   createSatelliteStreamer,
+  createProgressiveHdTileSystem,
   buildSeaWater,
   buildForestAndVillages,
   createNearGrassSystem,
   createEnvironmentSystem,
   TIME_PRESETS,
   WEATHER_PRESETS,
-} from './landscape.js';
+} from './landscape.js?v=25';
 import { buildInternationalStation, buildModernTodDistrict } from './station_intl.js';
 import { loadGaHaTinhSkp } from './skp_loader.js?v=23';
-import { buildTodInfluenceZones } from './tod_zones.js';
-import { loadExistingOsmConditions } from './existing_osm.js?v=22';
+import { buildTodInfluenceZones } from './tod_zones.js?v=25';
+import { loadExistingOsmConditions } from './existing_osm.js?v=25';
 import { createLivelyWorld } from './life.js?v=20';
 import { createCinematicFxSystem } from './cinematic_fx.js?v=24';
 
@@ -135,6 +136,7 @@ const sharedUniforms = {
 const root = new THREE.Group(); scene.add(root);
 const regTerrainG = new THREE.Group(); root.add(regTerrainG);
 const terrainG    = new THREE.Group(); root.add(terrainG);
+const hdSatG      = new THREE.Group(); root.add(hdSatG);
 const tunnelCapG     = new THREE.Group(); root.add(tunnelCapG);
 const tunnelCutawayG = new THREE.Group(); root.add(tunnelCutawayG);
 const seaG        = new THREE.Group(); root.add(seaG);
@@ -372,6 +374,10 @@ const allTerrainMats = [];
 const tunnelCapMats = [];
 const satMeshes = [];
 let satStreamer = null;
+let hdTileSys = null;
+let existingOsmApi = null;
+let todZonesApi = null;
+let lastCutawayState = false;
 
 const Z_CELL = 8.0;
 const Z_HASH = new Map();
@@ -697,6 +703,11 @@ function applyTerrainLayerState() {
   // Tunnel ridge cap & optional cutaway taluy benches: hidden unless user enables `tunnelCutaway`
   tunnelCapG.visible = !STATE.layers.tunnelCutaway && !STATE.layers.xray;
   tunnelCutawayG.visible = STATE.layers.tunnelCutaway && !STATE.layers.xray && STATE.compareMode === 'hsr';
+  hdSatG.visible = STATE.layers.sat && !STATE.layers.xray;
+  if (lastCutawayState !== STATE.layers.tunnelCutaway) {
+    lastCutawayState = STATE.layers.tunnelCutaway;
+    hdTileSys?.rebuildCutawayGeometry();
+  }
   if (STATE.layers.sat && !STATE.layers.xray && satStreamer) satStreamer.pump(controls.target);
 }
 
@@ -1399,6 +1410,7 @@ buildPowerInfrastructure();
 
 loadExistingOsmConditions({
   url: './data/existing_osm.bin',
+  propsUrl: './data/viet_flora_props.bin',
   targetGroup: villageG,
   getTerrainZ,
   V,
@@ -1419,34 +1431,67 @@ loadExistingOsmConditions({
     if (lx >= -718 && lx <= 835 && lz >= 14 && lz <= 44) return true;
     return false;
   },
+  onReady: (_grp, _data, api) => {
+    existingOsmApi = api;
+  },
 }).catch((err) => {
   console.warn('Existing OSM conditions pack load failed:', err);
 });
 
-buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup: todZonesG });
+todZonesApi = buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup: todZonesG });
 todZonesG.visible = STATE.layers.todZones;
 
 setLoadProgress(78, 'Đang khởi tạo 8 đoàn tàu chạy liên tục, 720 người đi bộ & rừng cây…');
-const { groupTrees, groupVillages, houseWallMat } = buildForestAndVillages({
+const { groupTrees, groupVillages, houseWallMat, updateForestLod } = buildForestAndVillages({
   MASTER_LINE, CORS, reg: REG_TERRAIN, CFG, NR_STATE, FR_PTS, V, texLib, sharedUniforms,
 });
 const nearGrass = createNearGrassSystem({
   CORS, CFG, getTerrainZ, V, grassAtlasTex: texLib.grassAtlasTex, sharedUniforms,
 });
 const satBadgeEl = $('#satBadge');
+let baseSatActive = 0, baseSatZ = 14, hdSatActive = 0, hdSatZ = 17;
+const syncSatBadge = () => {
+  if (!satBadgeEl) return;
+  if (hdSatActive > 0) {
+    satBadgeEl.textContent = `Đang làm nét ảnh vệ tinh HD (z${hdSatZ})…`;
+    satBadgeEl.classList.add('show');
+  } else if (baseSatActive > 0) {
+    satBadgeEl.textContent = `Đang tải ảnh vệ tinh vùng đang xem (z${baseSatZ})…`;
+    satBadgeEl.classList.add('show');
+  } else {
+    satBadgeEl.classList.remove('show');
+  }
+};
 satStreamer = createSatelliteStreamer(
   satMeshes,
   () => STATE.layers.sat && !STATE.layers.xray,
-  (activeCnt, z) => {
-    if (!satBadgeEl) return;
-    if (activeCnt > 0) {
-      satBadgeEl.textContent = `Đang tải ảnh vệ tinh vùng đang xem (z${z})…`;
-      satBadgeEl.classList.add('show');
-    } else {
-      satBadgeEl.classList.remove('show');
-    }
-  }
+  (activeCnt, z) => { baseSatActive = activeCnt; baseSatZ = z; syncSatBadge(); }
 );
+hdTileSys = createProgressiveHdTileSystem({
+  originUtm: DATA.defaultConfig.origin_utm,
+  getTerrainZ,
+  V,
+  sharedUniforms,
+  anisotropy: renderer.capabilities.getMaxAnisotropy(),
+  getEnabled: () => STATE.layers.sat && !STATE.layers.xray,
+  skipPointFn: (wx, wy) => {
+    if (!STATE.layers.tunnelCutaway) return false;
+    for (const cor of Object.values(CORS)) {
+      const L = cor.L;
+      for (const tn of cor.pkg.tunnels) {
+        const pMid = cor.at((tn.s0 + tn.s1) * 0.5);
+        if (Math.hypot(wx - pMid.x, wy - pMid.y) > (tn.s1 - tn.s0) * 0.6 + 120) continue;
+        for (let i = 0; i < L.s.length; i += 2) {
+          if (L.s[i] < tn.s0 || L.s[i] > tn.s1) continue;
+          if (Math.hypot(wx - L.x[i], wy - L.y[i]) < 42) return true;
+        }
+      }
+    }
+    return false;
+  },
+  onStatus: (activeCnt, z) => { hdSatActive = activeCnt; hdSatZ = z; syncSatBadge(); },
+});
+hdSatG.add(hdTileSys.group);
 treeG.add(groupTrees, nearGrass.group);
 villageG.add(groupVillages);
 
@@ -2558,6 +2603,10 @@ renderer.setAnimationLoop(() => {
 
   // Dynamic Shadow Frustum (modeled on URD.Map R = clamp(dist*1.15, 55, 900) on 4096x4096!)
   const camDist = camera.position.distanceTo(controls.target);
+  hdTileSys?.update(dt, camera.position, controls.target);
+  if (STATE.layers.trees) updateForestLod(camera.position, controls.target);
+  if (STATE.layers.villages) existingOsmApi?.update(camera.position, controls.target, camDist);
+  if (STATE.layers.todZones) todZonesApi?.update(camDist);
   cinematicFx.fxGroup.visible = STATE.compareMode === 'hsr' && STATE.layers.rail;
   if (cinematicFx.fxGroup.visible) {
     const sunElev = Math.max(0, envSys.getSunDir().y);

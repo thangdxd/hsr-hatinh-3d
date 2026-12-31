@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from '../vendor/Sky.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { makeProjector } from './proj.js';
+import { makeProjector, makeInverseProjector } from './proj.js';
 
 // ============================================================================
 // 1. MULTI-BIOME + SATELLITE HYBRID PBR TERRAIN SHADER (Cửu Long Quality)
@@ -57,10 +57,11 @@ float terrainMicroHeight(vec2 xz, float elev, float upN) {
   float nM = fbm(xz * 0.011);
   float nF = vnoise(xz * 0.095);
   float nMicro = vnoise(xz * 0.42);
+  float nGrass = vnoise(xz * 2.35);
   float cliffMask = 1.0 - smoothstep(0.68, 0.90, upN);
   float strata = sin(elev * 1.25 + nM * 6.5) * 0.5 + 0.5;
   float rockRelief = (strata * 0.52 + nF * 0.30 + nMicro * 0.18) * 2.15;
-  float soilRelief = (nF * 0.55 + nMicro * 0.45) * 0.32;
+  float soilRelief = (nF * 0.48 + nMicro * 0.36 + nGrass * 0.16) * 0.34;
   return mix(soilRelief, rockRelief, cliffMask);
 }
 `;
@@ -93,15 +94,33 @@ float b_cliffMask = 0.0;
   b_cliffMask = cliffMask;
 
   if (uUseSat > 0.5) {
-    // Real ArcGIS Aerial Satellite photo sharpened with foliage vitality boost & crisp micro-grain + cliff rock strata!
+    // Real ArcGIS Aerial Satellite photo + Cửu Long Close-Up Multi-Octave Grass / Paddy-Row / Soil Micro-Detail Overlay!
     vec3 satCol = diffuseColor.rgb;
-    float vegMask = clamp((satCol.g - max(satCol.r, satCol.b)) * 10.0, 0.0, 1.0);
-    satCol *= mix(1.0, 0.80 + 0.40 * nDetail, vegMask);
-    satCol *= mix(1.0, 0.88 + 0.24 * nMid, 0.55);
-    float grain = 0.85 + 0.30 * (nFine * 0.55 + nMicro * 0.45);
+    float vegMask = clamp((satCol.g - max(satCol.r, satCol.b) * 0.92) * 8.5, 0.0, 1.0);
+    satCol *= mix(1.0, 0.84 + 0.32 * nDetail, vegMask);
+    satCol *= mix(1.0, 0.90 + 0.20 * nMid, 0.48);
+    float grain = 0.88 + 0.24 * (nFine * 0.55 + nMicro * 0.45);
     satCol *= grain;
+
+    // Close-up progressive procedural micro-detail (< 520m): eliminates any aerial pixelation down to street level!
+    float camFragDist = length(cameraPosition - vWorldPos);
+    float closeMix = 1.0 - smoothstep(110.0, 520.0, camFragDist);
+    if (closeMix > 0.001) {
+      float nTuft  = vnoise(xz * 1.65);
+      float nBlade = vnoise(xz * 4.80);
+      float furrow = 0.5 + 0.5 * sin(dot(xz, vec2(0.84, 0.54)) * 3.8 + nDetail * 2.4);
+      float paddyFlat = smoothstep(0.92, 0.98, upN) * (1.0 - smoothstep(16.0, 30.0, elev));
+      // Living grass & rice-stalk blade variation on green/agricultural areas
+      vec3 grassTint = mix(vec3(0.84, 0.90, 0.78), vec3(1.14, 1.16, 0.98), nTuft * 0.55 + nBlade * 0.45);
+      grassTint *= mix(1.0, 0.93 + 0.14 * furrow, paddyFlat * 0.65);
+      // Fine sandy-loam courtyard & field dike earth texture on bare/soil pixels
+      vec3 soilTint = vec3(0.88 + 0.24 * (nTuft * 0.5 + nBlade * 0.5));
+      vec3 microMul = mix(soilTint, grassTint, clamp(vegMask * 1.35 + paddyFlat * 0.35, 0.0, 1.0));
+      satCol *= mix(vec3(1.0), microMul, closeMix * 0.78);
+    }
+
     // Crisp contrast/clarity micro-lift & exposed granite cliffs on steep slopes
-    satCol = clamp((satCol - 0.5) * 1.06 + 0.5, 0.0, 1.0);
+    satCol = clamp((satCol - 0.5) * 1.07 + 0.5, 0.0, 1.0);
     satCol = mix(satCol, rockCol, cliffMask * 0.74);
     if (elev < 0.35) {
       vec3 colShallow = vec3(0.08, 0.39, 0.43);
@@ -364,9 +383,10 @@ export function createSatelliteStreamer(meshes, getEnabled, onStatus = null) {
       .filter((m) => !m.userData.busy && m.userData.bbox)
       .map((m) => {
         const d = m.userData.center.distanceTo(lastTarget);
+        // Base corridor meshes cap at lightweight z16 (z17 & z18 stream dynamically via Progressive HD Sub-Tile Patches!)
         const wantZ = m.userData.satZoom
           ? m.userData.satZoom
-          : (d < 1300 ? 17 : d < 3400 ? 16 : d < 8500 ? 15 : d < 20000 ? 14 : 13);
+          : (d < 2800 ? 16 : d < 7800 ? 15 : d < 18500 ? 14 : 13);
         return { m, d, wantZ };
       })
       .filter((x) => x.wantZ > x.m.userData.zDone && (x.m.userData.zDone === 0 || x.d < 22000))
@@ -381,6 +401,377 @@ export function createSatelliteStreamer(meshes, getEnabled, onStatus = null) {
   }
 
   return { pump };
+}
+
+// ============================================================================
+// 2B. ZOOM-ON-DEMAND PROGRESSIVE HD SATELLITE SUB-TILE LENS (z17 & z18 — 0.55m/px!)
+//     Streams crisp 2x2 WebMercator patches around camera target on ALL terrain
+//     (including RegionalTerrain & Vũng Áng outside 1.25km), fades in smoothly,
+//     and evicts distant patches automatically via LRU cache (duancuulong.com style).
+// ============================================================================
+function invMx(px, z) {
+  return (px / (256 * 2 ** z)) * 360 - 180;
+}
+function invMy(py, z) {
+  const n = Math.PI * (1 - (2 * py) / (256 * 2 ** z));
+  return (180 / Math.PI) * Math.atan(Math.sinh(n));
+}
+
+function createHdPatchMaterial(sharedUniforms, tex, zLevel, uTargetXZ, rInner, rOuter) {
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.02,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: zLevel === 18 ? -2 : -1,
+    polygonOffsetUnits: zLevel === 18 ? -4 : -2,
+  });
+  mat.userData.uUseSat = { value: 1.0 };
+  mat.userData.uPatchAlpha = { value: 0.0 };
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uUseSat = mat.userData.uUseSat;
+    shader.uniforms.uWetness = sharedUniforms.uWetness;
+    shader.uniforms.uPatchAlpha = mat.userData.uPatchAlpha;
+    shader.uniforms.uTargetXZ = uTargetXZ;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + BIOME_PARS_VERT)
+      .replace('#include <project_vertex>', BIOME_MAIN_VERT);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uPatchAlpha;
+         uniform vec2 uTargetXZ;
+         ` + BIOME_PARS_FRAG
+      )
+      .replace(
+        '#include <map_fragment>',
+        BIOME_MAP_FRAG + `
+        {
+          float dT = length(vWorldPos.xz - uTargetXZ);
+          float rim = 1.0 - smoothstep(${rInner.toFixed(1)}, ${rOuter.toFixed(1)}, dT);
+          diffuseColor.a *= uPatchAlpha * rim;
+          if (diffuseColor.a < 0.012) discard;
+        }`
+      )
+      .replace('#include <roughnessmap_fragment>', BIOME_ROUGHNESS_FRAG)
+      .replace('#include <normal_fragment_maps>', BIOME_NORMAL_FRAG);
+  };
+  mat.customProgramCacheKey = () => 'hsr-hd-patch-v1-z' + zLevel;
+  return mat;
+}
+
+export function createProgressiveHdTileSystem({
+  originUtm,
+  getTerrainZ,
+  V,
+  sharedUniforms,
+  anisotropy = 8,
+  skipPointFn = null,
+  getEnabled = () => true,
+  onStatus = null,
+}) {
+  const group = new THREE.Group();
+  group.name = 'ProgressiveHdSatellitePatches';
+  const projLL = makeProjector(originUtm);
+  const invProj = makeInverseProjector(originUtm);
+  const uTargetXZ = { value: new THREE.Vector2(0, 0) };
+
+  // Patch cache: key = `${z}/${bx}/${by}` where bx = floor(tx/2)*2, by = floor(ty/2)*2
+  const patches = new Map();
+  let activeFetches = 0;
+  let maxLoadingZ = 17;
+  let lastScanAt = 0;
+  const lastScanPos = new THREE.Vector3(1e9, 1e9, 1e9);
+  let lastScanDist = 1e9;
+
+  async function fetchTileWithFallback(z, tx, ty) {
+    const im = await fetchSatTile(z, tx, ty);
+    if (im) return { im, sx: 0, sy: 0, sw: im.width, sh: im.height };
+    if (z === 18) {
+      // Seamless fallback to parent z17 quadrant if ArcGIS lacks z18 at a spot
+      const pim = await fetchSatTile(17, tx >> 1, ty >> 1);
+      if (pim) {
+        const hw = pim.width * 0.5, hh = pim.height * 0.5;
+        return { im: pim, sx: (tx & 1) * hw, sy: (ty & 1) * hh, sw: hw, sh: hh };
+      }
+    }
+    return null;
+  }
+
+  function buildPatchMesh(z, tx0, ty0, tex) {
+    const N = z === 18 ? 22 : 24;
+    const vCnt = (N + 1) * (N + 1);
+    const pos = new Float32Array(vCnt * 3);
+    const uv = new Float32Array(vCnt * 2);
+    const skipV = new Uint8Array(vCnt);
+    const zLift = z === 18 ? 0.12 : 0.06;
+    const px0 = tx0 * 256, py0 = ty0 * 256;
+    const spanPx = 512;
+
+    for (let iy = 0; iy <= N; iy++) {
+      const v = iy / N; // 0 = South (bottom of canvas), 1 = North (top of canvas)
+      const py = py0 + (1 - v) * spanPx;
+      const lat = invMy(py, z);
+      for (let ix = 0; ix <= N; ix++) {
+        const u = ix / N;
+        const px = px0 + u * spanPx;
+        const lon = invMx(px, z);
+        const [E, Nn] = invProj(lon, lat);
+        const wx = E - originUtm.x0;
+        const wy = Nn - originUtm.y0;
+        const wz = getTerrainZ(wx, wy) + zLift;
+        const k = iy * (N + 1) + ix;
+        const p3 = V(wx, wy, wz);
+        pos[k * 3] = p3.x;
+        pos[k * 3 + 1] = p3.y;
+        pos[k * 3 + 2] = p3.z;
+        uv[k * 2] = u;
+        uv[k * 2 + 1] = v;
+        if (skipPointFn && skipPointFn(wx, wy)) skipV[k] = 1;
+      }
+    }
+
+    const idx = [];
+    for (let iy = 0; iy < N; iy++) {
+      for (let ix = 0; ix < N; ix++) {
+        const a = iy * (N + 1) + ix;
+        const b = a + 1;
+        const c = a + (N + 1);
+        const d = c + 1;
+        if (skipV[a] || skipV[b] || skipV[c] || skipV[d]) continue;
+        idx.push(a, b, c, b, d, c);
+      }
+    }
+    if (!idx.length) return null;
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+
+    const rInner = z === 18 ? 720 : 2150;
+    const rOuter = z === 18 ? 1020 : 2750;
+    const mat = createHdPatchMaterial(sharedUniforms, tex, z, uTargetXZ, rInner, rOuter);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    mesh.renderOrder = z === 18 ? 2 : 1;
+    return mesh;
+  }
+
+  const queue = [];
+
+  function pumpQueue() {
+    while (activeFetches < 5 && queue.length > 0) {
+      const job = queue.shift();
+      if (patches.has(job.key)) continue;
+      const entry = {
+        key: job.key,
+        z: job.z,
+        tx0: job.tx0,
+        ty0: job.ty0,
+        cx: job.cx,
+        cz: job.cz,
+        loading: true,
+        alpha: 0,
+        mesh: null,
+        lastUsed: performance.now(),
+      };
+      patches.set(job.key, entry);
+      activeFetches++;
+      maxLoadingZ = Math.max(maxLoadingZ, job.z);
+      onStatus?.(activeFetches, maxLoadingZ);
+
+      const subJobs = [];
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          subJobs.push(fetchTileWithFallback(job.z, job.tx0 + dx, job.ty0 + dy).then((r) => ({ r, dx, dy })));
+        }
+      }
+      Promise.all(subJobs)
+        .then((res) => {
+          if (!patches.has(job.key) || !res.some((x) => x.r)) {
+            patches.delete(job.key);
+            return;
+          }
+          const cv = document.createElement('canvas');
+          cv.width = 512;
+          cv.height = 512;
+          const g = cv.getContext('2d');
+          g.fillStyle = '#364f2c';
+          g.fillRect(0, 0, 512, 512);
+          for (const { r, dx, dy } of res) {
+            if (r && r.im) {
+              g.drawImage(r.im, r.sx, r.sy, r.sw, r.sh, dx * 256, dy * 256, 256, 256);
+            }
+          }
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(16, anisotropy);
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+
+          const mesh = buildPatchMesh(job.z, job.tx0, job.ty0, tex);
+          if (!mesh) {
+            tex.dispose();
+            patches.delete(job.key);
+            return;
+          }
+          entry.mesh = mesh;
+          entry.loading = false;
+          entry.alpha = 0.02;
+          group.add(mesh);
+        })
+        .catch(() => {
+          patches.delete(job.key);
+        })
+        .finally(() => {
+          activeFetches--;
+          if (activeFetches <= 0) maxLoadingZ = 17;
+          onStatus?.(activeFetches, maxLoadingZ);
+          pumpQueue();
+        });
+    }
+  }
+
+  function evictLRU(tx, tz) {
+    if (patches.size <= 54) return;
+    const removable = [];
+    for (const e of patches.values()) {
+      if (e.loading) continue;
+      const d = Math.hypot(e.cx - tx, e.cz - tz);
+      const keepR = e.z === 18 ? 1450 : 3400;
+      if (d > keepR) removable.push({ e, d });
+    }
+    removable.sort((a, b) => b.d - a.d);
+    const needDrop = Math.min(removable.length, Math.max(0, patches.size - 44));
+    for (let i = 0; i < needDrop; i++) {
+      const e = removable[i].e;
+      if (e.mesh) {
+        group.remove(e.mesh);
+        e.mesh.geometry.dispose();
+        e.mesh.material.map?.dispose();
+        e.mesh.material.dispose();
+      }
+      patches.delete(e.key);
+    }
+  }
+
+  function scheduleAround(targetPos, camDist) {
+    queue.length = 0;
+    if (!getEnabled() || camDist > 3500) return;
+
+    const wx = targetPos.x, wy = -targetPos.z;
+    const [lonC, latC] = projLL(wx + originUtm.x0, wy + originUtm.y0);
+    const candidates = [];
+
+    const enqueueTier = (z, radiusM) => {
+      const cTx = Math.floor(mx(lonC, z) / 256);
+      const cTy = Math.floor(my(latC, z) / 256);
+      const cBx = cTx & ~1;
+      const cBy = cTy & ~1;
+      const approxPatchM = z === 18 ? 285 : 570;
+      const ring = Math.min(5, Math.ceil(radiusM / approxPatchM));
+
+      for (let dy = -ring; dy <= ring; dy++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          const tx0 = cBx + dx * 2;
+          const ty0 = cBy + dy * 2;
+          const key = `${z}/${tx0}/${ty0}`;
+          const midLon = invMx((tx0 + 1) * 256, z);
+          const midLat = invMy((ty0 + 1) * 256, z);
+          const [Em, Nm] = invProj(midLon, midLat);
+          const pWx = Em - originUtm.x0;
+          const pCz = -(Nm - originUtm.y0);
+          const dist = Math.hypot(pWx - targetPos.x, pCz - targetPos.z);
+          if (dist > radiusM) continue;
+          const existing = patches.get(key);
+          if (existing) {
+            existing.lastUsed = performance.now();
+            continue;
+          }
+          // Prioritize z18 dead-center first when zoomed in very close, else closest distance!
+          const prio = dist + (z === 18 && camDist < 850 ? -180 : 0);
+          candidates.push({ key, z, tx0, ty0, cx: pWx, cz: pCz, prio });
+        }
+      }
+    };
+
+    if (camDist < 3450) enqueueTier(17, Math.min(2550, Math.max(1150, camDist * 0.92)));
+    if (camDist < 1420) enqueueTier(18, Math.min(920, Math.max(460, camDist * 0.85)));
+
+    candidates.sort((a, b) => a.prio - b.prio);
+    for (let i = 0; i < Math.min(24, candidates.length); i++) queue.push(candidates[i]);
+    evictLRU(targetPos.x, targetPos.z);
+    pumpQueue();
+  }
+
+  function rebuildCutawayGeometry() {
+    // Called only when user toggles tunnelCutaway so patches over tunnel mouths update cleanly
+    for (const e of patches.values()) {
+      if (e.mesh) {
+        group.remove(e.mesh);
+        e.mesh.geometry.dispose();
+        e.mesh.material.map?.dispose();
+        e.mesh.material.dispose();
+      }
+    }
+    patches.clear();
+    lastScanDist = 1e9;
+  }
+
+  function update(dt, cameraPos, targetPos) {
+    const enabled = getEnabled();
+    const camDist = cameraPos.distanceTo(targetPos);
+    if (!enabled || camDist > 3750) {
+      group.visible = false;
+      return;
+    }
+    group.visible = true;
+    uTargetXZ.value.set(targetPos.x, targetPos.z);
+
+    const now = performance.now();
+    const moved = targetPos.distanceTo(lastScanPos);
+    const zoomChanged = Math.abs(camDist - lastScanDist) > Math.max(45, lastScanDist * 0.16);
+    if (now - lastScanAt > 260 && (moved > 55 || zoomChanged)) {
+      lastScanAt = now;
+      lastScanPos.copy(targetPos);
+      lastScanDist = camDist;
+      scheduleAround(targetPos, camDist);
+    }
+
+    // Smooth progressive sharpening fade-in & tier visibility
+    const showZ18 = camDist < 1650;
+    for (const e of patches.values()) {
+      if (!e.mesh) continue;
+      const tierVis = e.z === 18 ? showZ18 : camDist < 3650;
+      if (!tierVis) {
+        e.mesh.visible = false;
+        continue;
+      }
+      const d = Math.hypot(e.cx - targetPos.x, e.cz - targetPos.z);
+      const maxR = e.z === 18 ? 1050 : 2800;
+      if (d > maxR) {
+        e.mesh.visible = false;
+        continue;
+      }
+      e.mesh.visible = true;
+      if (e.alpha < 1.0) {
+        e.alpha = Math.min(1.0, e.alpha + dt * 2.5);
+        e.mesh.material.userData.uPatchAlpha.value = e.alpha;
+      }
+    }
+  }
+
+  return { group, update, rebuildCutawayGeometry };
 }
 
 // ============================================================================
@@ -713,41 +1104,97 @@ export function buildForestAndVillages({ MASTER_LINE, CORS, reg, CFG, NR_STATE, 
   const cTmp = new THREE.Color();
   const treePalette = [0xc2dc9c, 0xcce4a8, 0xb4d08c, 0xd8ebaf, 0xbdd898, 0xe2f0b8];
 
-  // Distribute into 4 botanical crown variants (0: lush dark leaf, 1: sunlit olive, 2: purple Bằng Lăng flowers, 3: bright young canopy)
-  const speciesBuckets = [[], [], [], []];
+  // Spatial-chunked Botanical Alpha-Tested Leaf Trees (~3.2km grid cells with frustum & distance LOD culling!)
+  const TREE_CELL = 3200.0;
+  const cellMap = new Map();
   for (let i = 0; i < maxTrees; i++) {
     const cand = treeCandidates[i];
-    const spIdx = cand[4] > 0.91 ? 2 : (cand[4] > 0.65 ? 3 : (cand[4] > 0.35 ? 1 : 0));
-    speciesBuckets[spIdx].push(cand);
+    const key = `${Math.floor(cand[0] / TREE_CELL)}_${Math.floor(cand[1] / TREE_CELL)}`;
+    let bucket = cellMap.get(key);
+    if (!bucket) { bucket = []; cellMap.set(key, bucket); }
+    bucket.push(cand);
   }
-  const { trunkGeo } = makeBotanicalTreeGeos(0);
-  const trunkIM = new THREE.InstancedMesh(trunkGeo, trunkMat, maxTrees);
-  trunkIM.castShadow = true;
-  let tCursor = 0;
-  for (let sp = 0; sp < 4; sp++) {
-    const list = speciesBuckets[sp];
-    if (!list.length) continue;
-    const { crownGeo } = makeBotanicalTreeGeos(sp);
-    const crownIM = new THREE.InstancedMesh(crownGeo, crownMat, list.length);
-    crownIM.castShadow = true;
-    crownIM.receiveShadow = true;
-    for (let j = 0; j < list.length; j++) {
-      const [wx, wy, wz, s, h] = list[j];
-      q.setFromAxisAngle(yAx, h * Math.PI * 2);
-      sc.set(s * (0.9 + 0.25 * h), s * (0.88 + 0.32 * h), s * (0.9 + 0.25 * h));
-      m4.compose(V(wx, wy, wz), q, sc);
-      trunkIM.setMatrixAt(tCursor++, m4);
-      crownIM.setMatrixAt(j, m4);
-      cTmp.setHex(sp === 2 ? 0xffffff : treePalette[(j + sp) % treePalette.length]);
-      crownIM.setColorAt(j, cTmp);
+
+  const spGeos = [0, 1, 2, 3].map((sp) => makeBotanicalTreeGeos(sp));
+  const trunkGeo = spGeos[0].trunkGeo;
+  const forestChunks = [];
+
+  for (const cands of cellMap.values()) {
+    const chGrp = new THREE.Group();
+    const spBuckets = [[], [], [], []];
+    let sx = 0, sy = 0, sz = 0;
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i];
+      const p3 = V(c[0], c[1], c[2]);
+      sx += p3.x; sy += p3.y; sz += p3.z;
+      const spIdx = c[4] > 0.91 ? 2 : (c[4] > 0.65 ? 3 : (c[4] > 0.35 ? 1 : 0));
+      spBuckets[spIdx].push(c);
     }
-    crownIM.instanceMatrix.needsUpdate = true;
-    if (crownIM.instanceColor) crownIM.instanceColor.needsUpdate = true;
-    groupTrees.add(crownIM);
+    const center = new THREE.Vector3(sx / cands.length, sy / cands.length, sz / cands.length);
+    let maxR2 = 0;
+    for (let i = 0; i < cands.length; i++) {
+      const p3 = V(cands[i][0], cands[i][1], cands[i][2]);
+      const d2 = p3.distanceToSquared(center);
+      if (d2 > maxR2) maxR2 = d2;
+    }
+    const radius = Math.sqrt(maxR2) + 25.0;
+
+    const trunkIM = new THREE.InstancedMesh(trunkGeo, trunkMat, cands.length);
+    trunkIM.boundingSphere = new THREE.Sphere(center.clone(), radius);
+    let tCur = 0;
+    const crownMeshes = [];
+
+    for (let sp = 0; sp < 4; sp++) {
+      const list = spBuckets[sp];
+      if (!list.length) continue;
+      const crownIM = new THREE.InstancedMesh(spGeos[sp].crownGeo, crownMat, list.length);
+      crownIM.receiveShadow = true;
+      crownIM.boundingSphere = new THREE.Sphere(center.clone(), radius);
+      for (let j = 0; j < list.length; j++) {
+        const [wx, wy, wz, s, h] = list[j];
+        q.setFromAxisAngle(yAx, h * Math.PI * 2);
+        sc.set(s * (0.9 + 0.25 * h), s * (0.88 + 0.32 * h), s * (0.9 + 0.25 * h));
+        m4.compose(V(wx, wy, wz), q, sc);
+        trunkIM.setMatrixAt(tCur++, m4);
+        crownIM.setMatrixAt(j, m4);
+        cTmp.setHex(sp === 2 ? 0xffffff : treePalette[(j + sp) % treePalette.length]);
+        crownIM.setColorAt(j, cTmp);
+      }
+      crownIM.instanceMatrix.needsUpdate = true;
+      if (crownIM.instanceColor) crownIM.instanceColor.needsUpdate = true;
+      chGrp.add(crownIM);
+      crownMeshes.push(crownIM);
+    }
+    trunkIM.count = tCur;
+    trunkIM.instanceMatrix.needsUpdate = true;
+    chGrp.add(trunkIM);
+    groupTrees.add(chGrp);
+    forestChunks.push({ chGrp, center, radius, trunkIM, crownMeshes });
   }
-  trunkIM.count = tCursor;
-  trunkIM.instanceMatrix.needsUpdate = true;
-  groupTrees.add(trunkIM);
+
+  function updateForestLod(cameraPos, targetPos) {
+    const camDist = cameraPos.distanceTo(targetPos);
+    const maxDrawDist = camDist > 18000 ? 11500 : 14500;
+    for (let i = 0; i < forestChunks.length; i++) {
+      const fc = forestChunks[i];
+      const dTarget = Math.max(0, fc.center.distanceTo(targetPos) - fc.radius);
+      const dCam = Math.max(0, fc.center.distanceTo(cameraPos) - fc.radius);
+      const d = Math.min(dTarget, dCam);
+      if (d > maxDrawDist) {
+        fc.chGrp.visible = false;
+        continue;
+      }
+      fc.chGrp.visible = true;
+      // Thin trunks only visible within 2,500m; crisp tree shadows only within 1,300m of focus!
+      const nearTrunk = dTarget < 2500;
+      const castSh = dTarget < 1300 && camDist < 1900;
+      fc.trunkIM.visible = nearTrunk;
+      fc.trunkIM.castShadow = castSh;
+      for (let k = 0; k < fc.crownMeshes.length; k++) {
+        fc.crownMeshes[k].castShadow = castSh;
+      }
+    }
+  }
 
   // Build Vietnamese Village Houses with URD.Map Crisp Procedural Windows + Night Window Lights!
   const maxHouses = Math.min(4400, houseCandidates.length);
@@ -839,7 +1286,7 @@ export function buildForestAndVillages({ MASTER_LINE, CORS, reg, CFG, NR_STATE, 
   if (roofIM.instanceColor) roofIM.instanceColor.needsUpdate = true;
   groupVillages.add(wallIM, roofIM);
 
-  return { groupTrees, groupVillages, houseWallMat };
+  return { groupTrees, groupVillages, houseWallMat, updateForestLod };
 }
 
 // ============================================================================

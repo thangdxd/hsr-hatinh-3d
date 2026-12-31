@@ -187,6 +187,8 @@ export function buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup 
     },
   };
 
+  const boundaryMats = [];
+  const fillMats = [];
   for (const st of CFG.stations) {
     const sp = specs[st.id];
     const cor = CORS[st.corridor];
@@ -223,8 +225,12 @@ export function buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup 
     for (const poly of sp.polygons) {
       const closedWorld = poly.map(([a, u]) => toWorldXY(a, u));
       closedWorld.push(closedWorld[0]);
-      stGrp.add(buildDrapedFill(poly, toWorldXY, getTerrainZ, V, 0x22c55e, 0.14));
-      stGrp.add(buildDrapedRibbon(closedWorld, 22, 7.5, 0x22c55e, 0.96, getTerrainZ, V, false));
+      const fillM = buildDrapedFill(poly, toWorldXY, getTerrainZ, V, 0x22c55e, 0.14);
+      const ribG = buildDrapedRibbon(closedWorld, 22, 7.5, 0x22c55e, 0.96, getTerrainZ, V, false);
+      fillMats.push(fillM.material);
+      ribG.traverse((o) => { if (o.isMesh && o.material) boundaryMats.push(o.material); });
+      stGrp.add(fillM);
+      stGrp.add(ribG);
     }
 
     // 3. Yellow area callout badge ("KHU VỰC TOD / S = 319 Ha" or "S = 187 Ha")
@@ -235,4 +241,15 @@ export function buildTodInfluenceZones({ CFG, CORS, getTerrainZ, V, targetGroup 
 
     targetGroup.add(stGrp);
   }
+
+  return {
+    // Soften thick green TOD overlay when zoomed in close so houses stay crisp & natural colored
+    update(camDist) {
+      const t = Math.max(0, Math.min(1, (camDist - 280) / 900));
+      const fOp = 0.03 + 0.11 * t;
+      const bOp = 0.34 + 0.62 * t;
+      for (let i = 0; i < fillMats.length; i++) fillMats[i].opacity = fOp;
+      for (let i = 0; i < boundaryMats.length; i++) boundaryMats[i].opacity = bOp;
+    },
+  };
 }
